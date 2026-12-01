@@ -42,7 +42,7 @@ export class StripeError extends Error {
 export function stripeFrom(env: Env, fetchImpl: typeof fetch = fetch, slug = "stripe"): Stripe {
   if (!gatewayReachable(env)) {
     throw new Error(
-      `No Stripe here: this runtime reaches no connections. Ask the owner: python3 ~/tools/taskandtool.py request-connection stripe --why "<what it is for>" --auth api_key`,
+      `No Stripe here: this runtime reaches no connections. Ask the owner: python3 ~/tools/taskandtool.py request-connection stripe --why "<what it is for>"`,
     );
   }
 

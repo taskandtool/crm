@@ -14,8 +14,8 @@ chat: `node scripts/phone.mjs` (`--help`).
 
 - **Twilio is a connection**:
   `python3 ~/tools/taskandtool.py request-connection twilio --why "A
-  business number: calls ring your phone, missed calls get a text" --auth
-  api_key`. The missed-call text goes from the call's own webhook. In
+  business number: calls ring your phone, missed calls get a text"`.
+  The missed-call text goes from the call's own webhook. In
   production the Worker answers that webhook and reaches Twilio through the
   app's connections, as in dev. The owner gives the Account SID and an API
   key made in that account (a Standard key is enough). For an agency's

@@ -66,7 +66,7 @@ export function formEncode(params: Params): string {
 function twilioCall(env: Env, fetchImpl: typeof fetch = fetch): Call {
   if (!twilioReachable(env)) {
     throw new Error(
-      `No Twilio here: this runtime reaches no connections. Ask the owner: python3 ~/tools/taskandtool.py request-connection twilio --why "<what it is for>" --auth api_key`,
+      `No Twilio here: this runtime reaches no connections. Ask the owner: python3 ~/tools/taskandtool.py request-connection twilio --why "<what it is for>"`,
     );
   }
   return async (method, host, path, params) => {

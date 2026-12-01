@@ -25,7 +25,7 @@ and nothing else:
 
 Without invoices, the first three and Balance are enough. Ask with
 `python3 ~/tools/taskandtool.py request-connection stripe --why "take
-payments" --auth api_key` and give the owner its review link.
+payments"` and give the owner its review link.
 
 The grant works in dev and production alike. Task & Tool adds the key to
 each call (`stripeFrom`), and the key never reaches the app. For another slug:
