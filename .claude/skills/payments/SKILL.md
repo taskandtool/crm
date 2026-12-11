@@ -51,7 +51,7 @@ payment (money)                   payments  payments
     `payment` step (`form-step.tsx`). It opens Checkout with the form's
     lines and tax rate.
   - **Pay later** from an email (an invoice, a deposit when a proposal is
-    signed): a Stripe invoice, the invoices skill.
+    signed): a Stripe invoice, where the app carries the `invoices` skill.
   - **A standing link** (a bio, a flyer): a one-page form with a `payment`
     step, at `/forms/<key>/start`; each click opens a fresh Checkout.
 - **Not Stripe Payment Links:** their payments link to no row here. One the

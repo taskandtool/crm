@@ -4,14 +4,17 @@ Read when an app takes its first form, mounts the form pages, or sets up the own
 
 ## Add a form to a page
 
-The Website already has steps 2, 3 and 5 done (`src/business.tsx`, `scripts/forms.mjs`):
-there, make the form with `node scripts/forms.mjs save`, then do steps 4 and 6.
+An app that already has `src/forms/` and `scripts/forms.mjs` has steps 2 and 3 done, and step 5
+where it serves `/admin/submissions`: there, make the form with `node scripts/forms.mjs save`, then do steps 4 and 6.
 
 1. Look: `node scripts/forms.mjs list` (`select key, title from forms` until the app has the command). Reuse a form that
    fits; otherwise pick a key (`quote-request`).
-2. Copy `forms/` to `src/forms/` (with `test/`), and `data/`, `admin/`,
-   `customers/`, `payments/` and `booking/` if the app lacks them (the
-   inbox shows a submission's booking and payment). In the setup script (machine only):
+2. Copy `forms/` to `src/forms/` (with `test/`), and each of `data/`,
+   `admin/`, `customers/`, `payments/` and `booking/` that the app has a
+   skill for and lacks in `src/` (the inbox shows a submission's booking
+   and payment). An app without those skills leaves `admin.tsx` out of
+   `src/forms/` and keeps the `src/customers/` and `src/payments/` files
+   it has, which forms imports. In the setup script (machine only):
    `applySchema(db, readFileSync("src/forms/schema.sql", "utf8"))`, then
    `seedForm(db, { key, title, fields }, "<app slug>")`.
 3. Mount in `src/app.tsx`, below the page loop:
@@ -25,12 +28,15 @@ there, make the form with `node scripts/forms.mjs save`, then do steps 4 and 6.
    the page instead of showing nothing. On the Website, leave the page
    module out of `src/pages/index.ts` (listing it there would pre-render
    it), and add its nav link to `site.nav` by hand.
-5. Mount `formsAdmin(getDb, { base: "/admin/submissions", css, timeZone, links: { booking: (id) => `/admin/schedule/${id}`, payment: (id) => `/admin/payments/${id}` } })`
+5. Where the app carries the `admin`, `customers`, `booking` and
+   `payments` skills, mount `formsAdmin(getDb, { base: "/admin/submissions", css, timeZone, links: { booking: (id) => `/admin/schedule/${id}`, payment: (id) => `/admin/payments/${id}` } })`
    at `/admin/submissions` (see the `admin` skill for where private views
    go), and apply the `customers` skill's `schema.sql` with the forms one:
-   a submission shows the person's notes.
+   a submission shows the person's notes. Without them,
+   `node scripts/forms.mjs submissions` lists what came in.
 6. Set up telling the owner ("Telling the owner", below) or say there is no sender, then post a
-   test submission in dev and find it in `/admin/submissions`.
+   test submission in dev and find it in `/admin/submissions` or with
+   `node scripts/forms.mjs submissions`.
 
 ## The command
 

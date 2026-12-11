@@ -66,7 +66,7 @@ each call (`stripeFrom`), and the key never reaches the app. For another slug:
 
 ## Charging a saved card (invoices)
 
-A card is saved on the Stripe customer when they pay an invoice on
+Only where the app carries the `invoices` skill. A card is saved on the Stripe customer when they pay an invoice on
 Stripe's page; the invoices skill charges it by name. The owner turns
 these on in Stripe:
 

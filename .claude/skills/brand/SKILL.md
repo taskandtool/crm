@@ -19,7 +19,8 @@ brain to link its deeper notes. Fill them from whatever material arrives.
    `brand/voice.md`. Write the rest when a task needs them.
    Proof is what others say about the business: get all of it, from
    everywhere below.
-   Start a new note from its template in `templates/` beside this file;
+   Start a new note from its template in `templates/` beside this file,
+   when it has one;
    the frontmatter and citation rules are in `references/notes.md`.
 3. **Read each note back once.** A note is facts about the business in
    bullet points and tables, each with its source. Take out every line

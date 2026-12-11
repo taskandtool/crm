@@ -38,7 +38,7 @@ recorded as `none`.
 because Task & Tool email goes only to the team. Check with
 `python3 ~/tools/taskandtool.py list-connections`. If neither is granted,
 ask with `python3 ~/tools/taskandtool.py request-connection resend --why "…"`.
-Then set `NOTIFY_FROM` on a domain verified there. Texts are the `phone`
-skill's: its Booked and Looking forward texts go from the business number
-alongside these emails. They have their own once-only claims. Call its
-`onBooked` from the same `onBooked`.
+Then set `NOTIFY_FROM` on a domain verified there. Where the app carries
+the `phone` skill, its Booked and Looking forward texts go from the
+business number alongside these emails, with their own once-only claims:
+call its `onBooked` from the same `onBooked`.

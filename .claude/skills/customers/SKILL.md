@@ -41,7 +41,7 @@ submission page) read the same rows and add notes to them.
 `showed`, `no_show`, `sold`, `lost`), what it sold for, and the same lead's
 id and status in another CRM. The CRM's own bookings and won deals count
 without it. For a job that reads another CRM, see the reports skill's
-`references/daily-numbers.md`.
+`references/daily-numbers.md` (for an app with `scripts/reports.mjs`).
 
 ## Files
 

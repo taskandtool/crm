@@ -71,7 +71,8 @@ lists every field type with its settings.
   each question. Answers are kept as a draft until the questions are done,
   then become a submission. Unfinished drafts are listed as not finished,
   and the team gets no email about them. On a `follow_up` form the person
-  gets a nudge (the phone skill's Stopped before booking or paying). A
+  gets a nudge where the app carries the `phone` skill (its Stopped
+  before booking or paying). A
   submission is complete (`completed_at`) once its last step is done. One
   that ends in payment completes when Stripe reports it paid (the
   webhook's `afterPaid` calls `completePaidSubmission`). `onComplete` is
@@ -83,7 +84,7 @@ lists every field type with its settings.
   data-item="<item>"`) and a count (`data-cart-count`) work on any page and
   fill the form. Submitting the form is the checkout.
 - `booking` (a booking type's slug) and `payment` (fees, a tax rate) are
-  steps after the questions, payment last. They need the booking and payments skills, wired as in `references/setup.md`. How a submission,
+  steps after the questions, payment last. They work only where the app carries the `booking` and `payments` skills, wired as in `references/setup.md`. How a submission,
   its booking and its payment link: the payments skill's "Submissions,
   bookings and payments".
 - `priceOf` (`price.ts`) works out what a submission costs (items, the

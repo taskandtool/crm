@@ -17,10 +17,10 @@ them) and what the person tells you. A guarantee, a price or a review goes
 in as given. When the words need a fact the notes don't have, write a
 `NEED:` line for the owner instead of a vaguer sentence. Never invent
 customers, results, awards or urgency unless the owner asks for made-up
-facts (the `brand` skill's rules). Give a rating with its count and source.
+facts, and then say which are made up. Give a rating with its count and source.
 A caveat goes in the terms or the footer.
 
-Follow `brand/voice.md`, but write plainer where the owner's own copy is
+Follow `brand/voice.md` where the app has one, but write plainer where the owner's own copy is
 marketese. Keep their warmth and humour.
 
 ## The standard
@@ -53,7 +53,8 @@ The tells to avoid, and the check that names them: the `tropes` skill.
 - **An article:** answer the question in the first paragraph, as directly
   as the facts allow, then the steps or the detail. No opening about why
   the topic matters, no summary at the end.
-- **An ad or a post:** the `ads` or `social-post` skill, not this one.
+- **An ad or a post:** the `ads` or `social-post` skill where the app
+  carries it, not this one.
 - **An email:** about one real thing, in the owner's voice: one reason to
   open it, in the subject line, and one thing to do.
 - **An app's words:** what happened or what to do next, nothing more.
@@ -66,8 +67,8 @@ Then one cold read of what this turn changed:
 
 1. Get the words alone. For a built page:
    `node .claude/skills/tropes/tropes.mjs --words dist/<page>.html > /tmp/<page>.md`.
-2. Give a fresh sub-agent only that file, the notes, `brand/voice.md` and
-   the `tropes` skill. It lists every line that should
+2. Give a fresh sub-agent only that file, the notes (with `brand/voice.md`
+   when there is one) and the `tropes` skill. It lists every line that should
    change as `| line, exactly | replacement, or CUT | why |`. Rules the
    page's skill sets still apply.
 3. Apply the table in one pass. With no sub-agent, read it yourself as a
