@@ -13,18 +13,13 @@ real site or the owner's material and cited.
 
 ## Colours
 
-| Role | Hex | Where it is used today |
-|---|---|---|
-| Primary (the one action colour) | to fill | to fill |
-| Dark | to fill | to fill |
-| Light | to fill | to fill |
-| Neutral (secondary text) | to fill | to fill |
-| Others | to fill | to fill |
+| Hex | Where the business uses it today |
+|---|---|
+| to fill | to fill |
 
 ## Type
 
-- **Display (headings):** to fill: family, weights, where it is licensed from (Google Fonts, a file, a system font)
-- **Body (reading):** to fill
+Families, weights and where each loads from (Google Fonts, a file, a system font): to fill
 
 ## Logo
 
@@ -34,8 +29,4 @@ real site or the owner's material and cited.
 ## Imagery
 
 - What the photos show, and the settings: to fill
-- The light: to fill
-- Materials, textures, and the object that carries the brand's colour: to fill
-- People (who appears, how, or never): to fill
-- What never appears: to fill
-- Style anchor (one paragraph): to fill
+- Who appears in them: to fill

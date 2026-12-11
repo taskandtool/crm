@@ -2,8 +2,8 @@
 
 Read when writing or changing the words in a proposal component, or when the
 owner says one sounds generic, salesy or not like them. The `writing` skill
-holds the standard, the editing order and the cold read; this file adds what
-a proposal needs.
+holds the standard and the cold read; this file adds what a proposal
+needs.
 
 - **Each component says one thing the customer wants to know** (who you are,
   how the job goes, what it costs), in its first line.

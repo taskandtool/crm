@@ -6,11 +6,10 @@
 brand/
   positioning.md       what the business does, for whom, what makes it different; the name as it
                        should appear, the tagline, a one-paragraph description; contact and social links
-  voice.md             the voice card and fingerprint (references/voice.md)
+  voice.md             facts about how the business talks (references/voice.md)
   audience.md          the actual people who buy, what they worry about, how they find the
                        business, what convinces them
-  visual-identity.md   colours by role, type, logo, imagery (references/visual.md)
-  do-and-dont.md       observable rules; words used and never used
+  visual-identity.md   colours, type, logo, imagery (references/visual.md)
   logo/                the logo files, svg preferred
   images/              a small curated set of the business's best photos; images.md describes each
   <anything>.md        any other note, read as context
@@ -33,7 +32,7 @@ details) belongs in neither.
 
 ```markdown
 ---
-title: Emergency hose repair
+title: <the note's title>
 type: offering
 updated: 2026-09-02
 status: current
@@ -60,22 +59,22 @@ prose in the body. Leave a field empty rather than guess.
 ```yaml
 # public/business.md                    type: business
 schema_type: LocalBusiness              # or the fitting schema.org subtype: Plumber, Dentist, Restaurant …
-name: Harlow Joinery
-legal_name: Harlow Joinery Ltd
-telephone: "+44 117 496 0100"
-email: hello@harlowjoinery.example
-address: { street: "4 Mead Street", locality: Bristol, region: England, postal_code: "BS3 4RP", country: GB }
-geo: { lat: 51.44, lng: -2.58 }
+name: <the business's name>
+legal_name: <its legal name>
+telephone: "<in international form>"
+email: <address>
+address: { street: "", locality: "", region: "", postal_code: "", country: "" }
+geo: { lat: 0, lng: 0 }
 opening_hours: ["Mo-Fr 08:00-17:00", "Sa 09:00-12:00"]   # schema.org openingHours strings
 time_zone: Europe/London            # the IANA zone the hours, bookings and reports are in
 price_range: "££"
-same_as: ["https://instagram.com/harlowjoinery"]          # the business's own profiles
-area_served: "Bristol and Bath"
+same_as: ["<profile url>"]          # the business's own profiles
+area_served: "<where they work>"
 
 # public/locations.md (or one note per site)   type: location: the same fields, per location
 
 # public/services.md (or one per offering)     type: offering
-price: 180                              # a number, only when a source states one
+price: <number>                            # a number, only when a source states one
 currency: GBP
 unit: per visit
 area_served: ""
@@ -84,11 +83,11 @@ area_served: ""
 
 # public/proof.md                       type: proof
 reviews:
-  - { quote: "…", name: "J. Okafor", role: "Clifton", platform: Google, date: 2026-03-02, stars: 5, source: raw/places/abc.json }
+  - { quote: "…", name: "", role: "", platform: Google, date: <date>, stars: <as given>, source: raw/places/abc.json }
 ratings:
-  - { platform: Google, value: 4.9, count: 212, url: "https://maps.google.com/?cid=…", source: raw/places/abc.json }
+  - { platform: Google, value: <as shown>, count: <as shown>, url: "https://maps.google.com/?cid=…", source: raw/places/abc.json }
 logos:
-  - { name: "Federation of Master Builders", file: /images/logos/fmb.png, source: raw/site/<host>/_index/media.json }
+  - { name: "", file: /images/logos/<file>, source: raw/site/<host>/_index/media.json }
 ```
 
 Legal pages go in `legal/<slug>.md` with `path` (the old URL) and `title`

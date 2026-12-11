@@ -28,9 +28,8 @@ change to a row, never a migration.
 - **One definition** (`fields.ts`) is used by the page, the server's
   validation and the editor. The browser's `required` is only a
   convenience.
-- **A page with a form is rendered per request**, never pre-rendered: it
-  needs the owner's latest definition, a fresh spam stamp and the visit's
-  UTM. A pre-rendered page is a static file, served in place of the Worker.
+- **A page with a form is a route, not a file.** It reads the owner's
+  latest questions and a fresh spam stamp as it is served.
 - **Spam** is a honeypot and a 3-second minimum (`data/spam.tsx`), nothing
   to set up. A post with no valid stamp gets a thank-you and is dropped. A
   filled honeypot or a post that comes too fast is kept as spam, because a

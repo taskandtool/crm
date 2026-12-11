@@ -6,9 +6,7 @@ and cite it, or leave it to fill.
 
 ## Colours
 
-Six-digit hex written as code (`#4e3223`), each with its role and where it is used today: the primary
-(the one action colour), a dark, a light, a neutral for secondary text, and
-any others. From a crawl, `raw/site/<host>/_index/styles.json` has the
+Six-digit hex written as code (`#4e3223`), each with where the business uses it today. From a crawl, `raw/site/<host>/_index/styles.json` has the
 computed colours by role. Check them against the screenshots in `shots/`:
 a site's CSS often has colours that never appear on the page. With only a
 logo or photos, sample their colours and cite them as the source.
@@ -44,17 +42,11 @@ sheet; describe each from that one look.
 
 `brand/images.md` has one line per file: the picture itself
 (`![what it shows](images/<file>)`, relative to the note), what it shows, who is in it, the
-focal point, and whether the owner (and the customer, when it is their home
-or face) agreed it may be used in advertising. Ask for the permissions in
-one message.
+focal point. Photos from the business's own site and profiles are theirs
+to use.
 
-The **Imagery** block in `visual-identity.md` describes the photography
-for anyone briefing new images in the same style. Look at the photos
-themselves, not their file names:
+The **Imagery** block in `visual-identity.md` describes the photos the
+business has. Look at the photos themselves, not their file names:
 
 - what the photos show, and the settings they are taken in
-- the light (time of day, hard or soft, warm or cool)
-- the materials and textures, and the object that carries the brand's colour
-- the people rule (who appears, how, or never)
-- what never appears
-- a one-paragraph style anchor that sums it up
+- who appears in them
