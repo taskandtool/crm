@@ -10,25 +10,27 @@ export type NoteKind = (typeof NOTE_KINDS)[number];
 export const NOTE_LABELS: Record<NoteKind, string> = { note: "Note", call: "Call", email: "Email", meeting: "Meeting", text: "Text" };
 export const pickNoteKind = (v: unknown): NoteKind | null => (NOTE_KINDS.includes(v as NoteKind) ? (v as NoteKind) : null);
 
-export type Note = { id: string; customer_id: string; kind: NoteKind; body: string; author: string | null; happened_at: Date; created_at: Date };
+export type Note = { id: string; customer_id: string; lead_id: string | null; kind: NoteKind; body: string; author: string | null; happened_at: Date; created_at: Date };
 
 /**
  * Add a note. `at` is a wall time ("2026-10-02 14:30:00") in `timeZone`, or
- * null for now. Returns null when the customer does not exist.
+ * null for now. `leadId` makes it about one enquiry of theirs, not the person.
+ * Returns null when the customer does not exist, or the lead is not theirs.
  */
 export async function addNote(
   db: Db,
   customerId: string,
-  note: { kind: NoteKind; body: string; at?: string | null; timeZone: string },
+  note: { kind: NoteKind; body: string; at?: string | null; timeZone: string; leadId?: string | null },
   author: string,
 ): Promise<Note | null> {
   const body = note.body.trim().slice(0, 10_000);
   if (!body) return null;
   const [rows] = await db.transaction([
-    q`insert into customer_notes (customer_id, kind, body, author, happened_at)
-      select ${customerId}::bigint, ${note.kind}, ${body}, ${author},
+    q`insert into customer_notes (customer_id, lead_id, kind, body, author, happened_at)
+      select ${customerId}::bigint, ${note.leadId ?? null}::bigint, ${note.kind}, ${body}, ${author},
              coalesce(${note.at ?? null}::timestamp at time zone ${note.timeZone}::text, now())
       where exists (select 1 from customers where id = ${customerId}::bigint)
+        and (${note.leadId ?? null}::bigint is null or exists (select 1 from leads where id = ${note.leadId ?? null}::bigint and customer_id = ${customerId}::bigint))
       returning *`,
     q`update customers set
         last_contact_at = greatest(last_contact_at,
@@ -39,9 +41,11 @@ export async function addNote(
   return (rows[0] as Note | undefined) ?? null;
 }
 
-export function listNotes(db: Db, customerId: string, limit = 200): Promise<Note[]> {
+/** A customer's notes, newest first. With `leadId`: the ones about that enquiry and the ones about the person, not their other enquiries'. */
+export function listNotes(db: Db, customerId: string, limit = 200, leadId?: string | null): Promise<Note[]> {
   return db.sql<Note>`
     select * from customer_notes where customer_id = ${customerId}::bigint
+      and (${leadId ?? null}::bigint is null or lead_id is null or lead_id = ${leadId ?? null}::bigint)
     order by happened_at desc, id desc limit ${limit}`;
 }
 

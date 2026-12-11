@@ -28,6 +28,7 @@ import { formIds, idParam, isPartial, likePattern, listUrl, localPath, str } fro
 import { viewerZone } from "../admin/viewer";
 import { buttonClass, controlClass, FieldError, fieldClass, pickStatus, primaryClass, quietClass, SELECTED_ONLY, Select, smallText, StatusBadge, type StatusOption } from "../admin/status";
 import { customerByEmail, savePerson } from "../customers/customer";
+import { ACTIVITY_LABELS, listLeadActivities, type Activity, type ActivityKind } from "../customers/activities";
 import { NoteForm } from "../customers/note-form";
 import { addNote, listNotes, NOTE_LABELS, pickNoteKind, wallTime, type Note } from "../customers/notes";
 import { checkFields, FIELD_TYPES, FORM_KEY, formKeyFrom, PHOTO_PATH, sitePath, type Errors, type Field, type Form } from "./fields";
@@ -55,7 +56,11 @@ export type FormsAdminOptions = {
    * where paymentsAdmin is, and a lead's page where the app has leads (the CRM's): a submission that is a lead is
    * archived, converted or marked spam there, so its page here just opens it.
    */
-  /** The app has no lead pages of its own (Lander): a submission's page keeps where its lead got to. */
+  /**
+   * The app has no lead pages of its own (Lander), so a submission's page is its lead's: it keeps where the lead got to,
+   * its timeline and the notes about that enquiry, and the Open tab shows each one's status, its last activity, chips
+   * for the new and the unsorted, and a compact search.
+   */
   outcomes?: boolean;
   /** What `utm_term` holds in this app's ads, as a submission's page calls it: Meta's ad set, say. Default "Keyword". */
   termLabel?: string;
@@ -123,8 +128,12 @@ type Item = Keyed & {
   lead?: boolean;
   /** A send to a destination failed and nobody has resent it. */
   send_failed?: boolean;
+  /** Where its lead stands and the last thing that happened to it (an app with `outcomes`). */
+  stands?: Standing;
 };
-type Filter = { q: string | null; form: string | null; source: string | null; campaign: string | null; content: string | null; days: number | null; failed: boolean };
+type Standing = { outcome: LeadOutcome | null; external_status: string | null; kind: ActivityKind | null; title: string | null; happened_at: Date | null };
+/** `queue` is one of the chips over an app with `outcomes`' Open tab: the new ones, or those nobody has given a status. */
+type Filter = { queue: "new" | "unset" | null; ids?: string[]; q: string | null; form: string | null; source: string | null; campaign: string | null; content: string | null; days: number | null; failed: boolean };
 
 const PERIODS = [
   { value: "7", label: "Last 7 days" },
@@ -133,11 +142,55 @@ const PERIODS = [
   { value: "365", label: "Last year" },
 ];
 
+/** The list's date filter. */
+const received = (f: Filter) => ({ name: "days", label: "Period", options: PERIODS, value: f.days === null ? null : String(f.days), any: "Any time" });
+
+/** Open leads with no status, here or from another system, newest 5,000: the "No status yet" chip. */
+async function unsetLeads(db: Db): Promise<string[]> {
+  const [has] = await db.sql<{ leads: boolean }>`select to_regclass('leads') is not null as leads`;
+  if (!has.leads) return [];
+  const rows = await db.sql<{ id: string }>`
+    select submission_id::text as id from leads where submission_id is not null and outcome is null and external_status is null and status = 'open'
+    order by created_at desc limit 5000`;
+  return rows.map((r) => r.id);
+}
+
+/** Where each of these submissions' leads stands, and the last thing on its timeline or in its notes. */
+async function standings(db: Db, ids: string[]): Promise<Map<string, Standing>> {
+  if (!ids.length) return new Map();
+  const rows = await db.sql<Standing & { id: string }>`
+    select l.submission_id::text as id, l.outcome, l.external_status, a.kind, a.title, a.happened_at
+    from leads l
+    left join lateral (
+      select kind, title, happened_at from (
+        select kind, title, happened_at from lead_activities where lead_id = l.id
+        union all
+        select kind, left(body, 80) as title, happened_at from customer_notes where lead_id = l.id
+      ) x order by happened_at desc limit 1
+    ) a on true
+    where l.submission_id = any(${ids}::bigint[])`;
+  return new Map(rows.map((r) => [r.id, r]));
+}
+
+// A submission that made no lead has nothing to say.
+const standing = (s: Standing | undefined) =>
+  !s ? "" : s.outcome ? OUTCOME_LABELS[s.outcome] : s.external_status ? s.external_status : <span class="text-ink-3">No status yet</span>;
+
+const lastActivity = (s: Standing | undefined, timeZone: string) =>
+  s?.kind && s.happened_at ? (
+    <>
+      <span class="block truncate">{s.kind === "status_change" || s.kind === "sale" ? s.title : `${ACTIVITY_LABELS[s.kind]}: ${s.title}`}</span>
+      <span class={`block ${smallText} text-ink-2`}><When at={s.happened_at} timeZone={timeZone} /></span>
+    </>
+  ) : "";
+
 function readFilter(c: Context): Filter {
   const q = (c.req.query("q") ?? "").trim().slice(0, 100);
   const form = c.req.query("form") ?? "";
   const days = c.req.query("days") ?? "";
+  const queue = c.req.query("queue");
   return {
+    queue: queue === "new" || queue === "unset" ? queue : null,
     q: q || null,
     form: FORM_KEY.test(form) ? form : null,
     source: token(c.req.query("source")),
@@ -149,8 +202,8 @@ function readFilter(c: Context): Filter {
 }
 
 /** The filter as a link's query. */
-const filterQuery = (f: Filter) => ({ q: f.q, form: f.form, source: f.source, campaign: f.campaign, content: f.content, days: f.days === null ? null : String(f.days), send: f.failed ? "failed" : null });
-const filtered = (f: Filter) => !!(f.q || f.form || f.source || f.campaign || f.content || f.days !== null || f.failed);
+const filterQuery = (f: Filter) => ({ queue: f.queue, q: f.q, form: f.form, source: f.source, campaign: f.campaign, content: f.content, days: f.days === null ? null : String(f.days), send: f.failed ? "failed" : null });
+const filtered = (f: Filter) => !!(f.queue || f.q || f.form || f.source || f.campaign || f.content || f.days !== null || f.failed);
 
 /** The UTM values in the newest 2,000 submissions, spam left out, for the list's filters: up to 50 of each, in order. */
 async function originOptions(db: Db) {
@@ -167,6 +220,10 @@ async function originOptions(db: Db) {
 /** One page plus one row of a tab, newest first. `data` only when asked (the export). */
 function listPage(db: Db, statuses: string[], f: Filter, after: Cursor | null, size: number, withData = false): Promise<Item[]> {
   const pat = likePattern(f.q);
+  // A search that is only a number's characters also matches phones, however each was typed.
+  const digits = (f.q ?? "").replace(/\D/g, "");
+  // Past ten digits the front is a country code, which the stored number may not carry.
+  const phone = digits.length >= 4 && /^[\d\s+().-]+$/.test(f.q ?? "") ? `%${digits.slice(-10)}%` : null;
   return db.sql<Item>`
     select id::text as id, form_key, name, email::text as email, phone, status, page, source, created_at, completed_at,
            updated_by::text as updated_by, created_at::text as k, case when ${withData} then data end as data,
@@ -174,7 +231,10 @@ function listPage(db: Db, statuses: string[], f: Filter, after: Cursor | null, s
     from submissions s
     where s.status = any(${statuses}::text[])
       and (${f.form}::text is null or s.form_key = ${f.form})
-      and (${pat}::text is null or s.name ilike ${pat} or s.email::text ilike ${pat})
+      and (${pat}::text is null or s.name ilike ${pat} or s.email::text ilike ${pat}
+           or regexp_replace(s.phone, '[^0-9]', '', 'g') like ${phone}::text)
+      and (${f.queue !== "new"}::boolean or s.status = 'new')
+      and (${f.ids ?? null}::bigint[] is null or s.id = any(${f.ids ?? null}::bigint[]))
       and (${f.source}::text is null or s.data -> '_utm' ->> 'source' = ${f.source})
       and (${f.campaign}::text is null or s.data -> '_utm' ->> 'campaign' = ${f.campaign})
       and (${f.content}::text is null or s.data -> '_utm' ->> 'content' = ${f.content})
@@ -290,18 +350,22 @@ export function formsAdmin(getDb: GetDb, opts: FormsAdminOptions) {
   app.use("*", teamOnly());
 
   const one = label.replace(/s$/, "").toLowerCase();
+  /** The list a submission's page was opened from (`?return=`), when it is one of this section's; and the page itself, keeping it. */
+  const backTo = (c: Context) => localPath(c.req.query("return") ?? "", base, "");
+  const selfOf = (c: Context, id: string) => listUrl(subUrl(id), { return: backTo(c) });
   const framed = sectionPages({ Frame: opts.Frame, css: opts.css, label, links: nav, messages: { ...MESSAGES, bulk: (n) => (n === 1 ? `Moved 1 ${one}.` : `Moved ${n} ${one}s.`) } });
 
   // ---- the list ----------------------------------------------------------
 
   // Booking and Payment are columns only where a listed form can lead to one (leadsTo).
-  const spec = (view: View, showForm: boolean, titles: Map<string, string>, has: { bookings: boolean; payments: boolean }, selectable = true): TableSpec<Item> => ({
+  const spec = (view: View, showForm: boolean, titles: Map<string, string>, has: { bookings: boolean; payments: boolean }, selectable = true, back?: string | null): TableSpec<Item> => ({
     id: "subs",
-    href: (r) => subUrl(r.id),
+    // From a filtered list, the page's way back is to that list.
+    href: (r) => listUrl(subUrl(r.id), { return: back }),
     select: selectable ? { form: "bulk", label: who, can: (r) => !r.lead } : undefined,
     columns: [
       {
-        label: "From",
+        label: opts.outcomes ? one.replace(/^./, (ch) => ch.toUpperCase()) : "From",
         class: "w-full max-w-0",
         cell: (r) => (
           <>
@@ -318,7 +382,11 @@ export function formsAdmin(getDb: GetDb, opts: FormsAdminOptions) {
           </>
         ),
       },
-      ...(showForm ? [{ label: "Form", cell: (r: Item) => titles.get(r.form_key) ?? r.form_key, class: "hidden whitespace-nowrap sm:table-cell" }] : []),
+      ...(opts.outcomes ? [
+        { label: "Status", class: "hidden whitespace-nowrap md:table-cell", cell: (r: Item) => standing(r.stands) },
+        { label: "Last activity", class: "hidden min-w-40 lg:table-cell", cell: (r: Item) => lastActivity(r.stands, tz) },
+      ] : []),
+      ...(showForm && !opts.outcomes ? [{ label: "Form", cell: (r: Item) => titles.get(r.form_key) ?? r.form_key, class: "hidden whitespace-nowrap sm:table-cell" }] : []),
       ...(has.bookings ? [{
         label: "Booking",
         class: "hidden md:table-cell",
@@ -341,21 +409,35 @@ export function formsAdmin(getDb: GetDb, opts: FormsAdminOptions) {
     const v = VIEWS[view];
     const here = base + v.path || "/";
     const f = readFilter(c);
+    const queues = view === "open" && !!opts.outcomes;
+    if (!queues) f.queue = null;
+    if (f.queue === "unset") f.ids = await unsetLeads(db);
     const after = readCursor(c.req.query("after"));
     const { page: rows, next } = cut(await listPage(db, v.statuses, f, after, size), size);
     const linked = await linkedTo(db, rows.map((r) => r.id));
     const leads = opts.links?.lead ? await leadIds(db, rows.map((r) => r.id)) : new Set<string>();
-    const withLinks = rows.map((r) => ({ ...r, linked: linked.get(r.id), lead: leads.has(r.id) }));
+    const stands = opts.outcomes ? await standings(db, rows.map((r) => r.id)) : new Map<string, Standing>();
+    const withLinks = rows.map((r) => ({ ...r, linked: linked.get(r.id), lead: leads.has(r.id), stands: stands.get(r.id) }));
     const { forms, titles, fresh } = await formsAndKeys(db);
     const self = listUrl(here, filterQuery(f));
     // Every row a lead's (the CRM's usual case): nothing here can be moved, so no checkboxes. Load more keeps to what the page began with.
     const selectable = c.req.query("sel") !== "0" && withLinks.some((r) => !r.lead);
     const more = (cur: string) => listUrl(here, { ...filterQuery(f), after: cur, sel: selectable ? null : "0" });
-    const s = spec(view, !f.form, titles, await leadsTo(db, f.form), selectable);
+    const s = spec(view, !f.form, titles, await leadsTo(db, f.form), selectable, filtered(f) ? self : null);
     if (isPartial(c) && after) return c.html(<TableRows spec={s} rows={withLinks} next={next} more={more} />);
 
     const results = (
       <div id="results">
+        {queues ? (
+          <nav aria-label={`${label} to work through`} class="mb-4 flex flex-wrap gap-2">
+            {([[null, "All open"], ["new", "New"], ["unset", "No status yet"]] as const).map(([queue, text]) => (
+              <a href={listUrl(here, { ...filterQuery(f), queue })} aria-current={f.queue === queue ? "true" : undefined}
+                class={"inline-flex min-h-9 items-center rounded-full border px-3 text-label font-semibold no-underline " + (f.queue === queue ? "border-ink bg-ink text-surface" : "border-line bg-surface text-ink-2 hover:bg-panel")}>
+                {text}
+              </a>
+            ))}
+          </nav>
+        ) : null}
         <form id="bulk" method="post" action={`${base}/bulk`} aria-label="Move selected" class={`mb-3 flex-wrap items-center gap-2 ${SELECTED_ONLY}`}>
           <input type="hidden" name="return" value={self} />
           <span class="text-label text-ink-2">Selected:</span>
@@ -370,7 +452,7 @@ export function formsAdmin(getDb: GetDb, opts: FormsAdminOptions) {
           rows={withLinks}
           next={next}
           more={more}
-          empty={filtered(f) ? <NoMatches clear={here} /> : v.empty}
+          empty={filtered({ ...f, queue: null }) ? <NoMatches clear={here} /> : f.queue ? `No ${label.toLowerCase()} here right now.` : v.empty}
         />
         {rows.length ? <div class="mt-3 flex justify-end"><a href={listUrl(`${base}/export.csv`, { ...filterQuery(f), view })} class={buttonClass}>Export CSV</a></div> : null}
       </div>
@@ -396,11 +478,15 @@ export function formsAdmin(getDb: GetDb, opts: FormsAdminOptions) {
             action={here}
             target="#results"
             q={f.q}
-            placeholder="Name or email"
+            placeholder="Name, email or phone"
             hideClear={!rows.length}
+            compact={!!opts.outcomes}
+            keep={{ queue: f.queue }}
             filters={[
+              // The date first: it is the one that stays beside a compact search.
+              ...(opts.outcomes ? [received(f)] : []),
               { name: "form", label: "Form", options: [...titles].map(([value, label]) => ({ value, label })), value: f.form, any: "All forms" },
-              { name: "days", label: "Period", options: PERIODS, value: f.days === null ? null : String(f.days), any: "Any time" },
+              ...(opts.outcomes ? [] : [received(f)]),
               ...(origins.source.length ? [{ name: "source", label: "Source", options: origins.source, value: f.source, any: "Any source" }] : []),
               ...(origins.campaign.length ? [{ name: "campaign", label: "Campaign", options: origins.campaign, value: f.campaign, any: "Any campaign" }] : []),
               ...(origins.content.length ? [{ name: "content", label: "Ad", options: origins.content, value: f.content, any: "Any ad" }] : []),
@@ -505,9 +591,16 @@ export function formsAdmin(getDb: GetDb, opts: FormsAdminOptions) {
     const payment = linked.payment ? await paymentOf(db, linked.payment.id) : null;
     // Notes are the CRM's: on the customer with this email, once there is one.
     const customer = r.email ? await customerByEmail(db, r.email) : null;
-    const notes = customer ? await listNotes(db, customer.id) : [];
+    const leadId = await leadOf(db, r.id);
+    // Where a submission's page is its lead's (`outcomes`), a note is about that enquiry; elsewhere every submission from a person shares their notes.
+    const noteLead = opts.outcomes ? leadId : null;
+    const notes = customer ? await listNotes(db, customer.id, 200, noteLead) : [];
+    const timeline = opts.outcomes && leadId ? await listLeadActivities(db, leadId) : [];
 
     const self = subUrl(r.id);
+    // The filtered list they came from: every form here carries it, so the way back survives a save.
+    const ret = backTo(c);
+    const kept = ret ? `?${new URLSearchParams({ return: ret })}` : "";
     const sends = await deliveriesOf(db, r.id);
     const [agreed] = await db.sql<{ text_consent: string | null; text_consent_at: Date | null }>`select text_consent, text_consent_at from submissions where id = ${r.id}::bigint`;
     const [reached] = opts.outcomes
@@ -516,9 +609,9 @@ export function formsAdmin(getDb: GetDb, opts: FormsAdminOptions) {
       : [];
     const unsent = sends.filter((d) => d.status === "failed");
     const view = viewOf(r.status);
-    const lead = opts.links?.lead ? await leadOf(db, r.id) : null;
+    const lead = opts.links?.lead ? leadId : null;
     const move = (status: string, label: string, primary = false) => (
-      <form method="post" action={`${self}/status`}>
+      <form method="post" action={`${self}/status${kept}`}>
         <input type="hidden" name="status" value={status} />
         <button class={primary ? primaryClass : buttonClass}>{label}</button>
       </form>
@@ -531,7 +624,7 @@ export function formsAdmin(getDb: GetDb, opts: FormsAdminOptions) {
       : move("read", "Not spam");
     // A lead's submission moves with its lead, so "Archived" here would only mean the lead moved on: the lead says where it stands.
     const head = {
-      back: { href: base + VIEWS[view].path || "/", label: view === "open" || lead ? label : VIEWS[view].label },
+      back: { href: ret || base + VIEWS[view].path || "/", label: view === "open" || lead ? label : VIEWS[view].label },
       sub: (
         <p>
           {title} · <When at={r.created_at} timeZone={tz} />
@@ -549,6 +642,9 @@ export function formsAdmin(getDb: GetDb, opts: FormsAdminOptions) {
             <p role="alert" class={"mb-4 " + alertClass}>
               {unsent.length === 1 ? `${unsent[0].title} did not get this lead.` : `${unsent.length} destinations did not get this lead.`} <a href="#destinations" class="underline">See why and resend</a>
             </p>
+          ) : null}
+          {opts.outcomes && view === "open" && !lead ? (
+            <p class={`mb-4 ${smallText} text-ink-2`}>Archive moves this {one} out of Open. It still counts in reports. Mark it as spam to leave it out.</p>
           ) : null}
           <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
             <div class="flex flex-col gap-4 md:col-span-2">
@@ -595,7 +691,8 @@ export function formsAdmin(getDb: GetDb, opts: FormsAdminOptions) {
                   </ul>
                 </Section>
               ) : null}
-              {r.email ? <NotesCard one={one} backdate={opts.noteDates !== false} action={`${self}/notes`} email={r.email} notes={notes} timeZone={tz} /> : null}
+              {timeline.length ? <ActivityCard rows={timeline} timeZone={tz} /> : null}
+              {r.email ? <NotesCard one={one} own={!!noteLead} backdate={opts.noteDates !== false} action={`${self}/notes${kept}`} email={r.email} notes={notes} timeZone={tz} /> : null}
             </div>
             <div class="flex flex-col gap-4">
               {booking ? <BookingCard b={booking} held={linked.booking!.held && !r.completed_at} timeZone={tz} at={opts.links?.booking} /> : null}
@@ -605,14 +702,14 @@ export function formsAdmin(getDb: GetDb, opts: FormsAdminOptions) {
                   <p class="text-ink-2">{form?.fields.some((x) => x.type === "booking") && !booking ? "They have not picked a time yet." : form?.fields.some((x) => x.type === "payment") ? "They have not paid yet." : "They have not finished yet."} It's marked complete when they do.</p>
                 </Section>
               )}
-              {sends.length ? <div id="destinations" class="scroll-mt-4"><SentCard rows={sends} self={self} timeZone={tz} /></div> : null}
+              {sends.length ? <div id="destinations" class="scroll-mt-4"><SentCard rows={sends} self={self} kept={kept} timeZone={tz} /></div> : null}
               {r.notified ? <Section title="Team email"><p class={`${smallText} text-ink-2`}>{r.notified}</p></Section> : null}
               {reached ? (
                 <Section title="Outcome">
                   {reached.external_status ? (
                     <p class={`mb-3 ${smallText} text-ink-2`}>In their CRM: {reached.external_url && /^https?:\/\//i.test(reached.external_url) ? <a href={reached.external_url} rel="noreferrer" class="underline">{reached.external_status}</a> : reached.external_status}</p>
                   ) : null}
-                  <form method="post" action={`${self}/outcome`} class="grid gap-3">
+                  <form method="post" action={`${self}/outcome${kept}`} class="grid gap-3">
                     <label class={fieldClass}>Status
                       <Select name="outcome" class="w-full">
                         <option value="">No status yet</option>
@@ -654,7 +751,7 @@ export function formsAdmin(getDb: GetDb, opts: FormsAdminOptions) {
     const id = c.req.param("id");
     const db = getDb(c);
     const f = await c.req.parseBody();
-    const self = `${base}/${id}`;
+    const self = selfOf(c, id);
     const sold = typeof f.sold === "string" && f.sold.trim() ? Math.round(Number(f.sold.replace(/[$,]/g, "")) * 100) : null;
     if (sold !== null && (!Number.isSafeInteger(sold) || sold < 0)) return c.redirect(withFlash(self, "sold-invalid"), 303);
     const [lead] = await db.sql<{ id: string }>`select id::text as id from leads where submission_id = ${id}::bigint`;
@@ -670,16 +767,16 @@ export function formsAdmin(getDb: GetDb, opts: FormsAdminOptions) {
     const db = getDb(c);
     if (!(await resendDelivery(db, envOf(c), id, did, { link: new URL(subUrl(id), c.req.url).href }))) return c.notFound();
     const [row] = await db.sql<{ status: string }>`select status from lead_deliveries where id = ${did}::bigint`;
-    return c.redirect(withFlash(subUrl(id), row?.status === "sent" ? "resent" : "resend-failed"), 303);
+    return c.redirect(withFlash(selfOf(c, id), row?.status === "sent" ? "resent" : "resend-failed"), 303);
   });
 
-  // A note is about the person: it goes on their customer (the CRM's tables), made from this submission the first time.
+  // A note goes on the person's customer (the CRM's tables), made from this submission the first time; with `outcomes`, as one about this enquiry.
   app.post("/:id{[0-9]+}/notes", async (c) => {
     const id = idParam(c.req.param("id"));
     if (!id) return c.notFound();
     const body = await c.req.parseBody();
     const text = str(body.body);
-    if (!text.trim()) return c.redirect(withFlash(subUrl(id), "note-empty"), 303);
+    if (!text.trim()) return c.redirect(withFlash(selfOf(c, id), "note-empty"), 303);
     const db = getDb(c);
     const [sub] = await db.sql<{ email: string; name: string | null; phone: string | null; created_at: Date; source: string; data: Record<string, unknown> | null }>`
       select s.email::text as email, s.name, s.phone, s.created_at, s.data, coalesce(f.title, case when s.form_key = ${BOOKING_PAGE.key} then ${BOOKING_PAGE.title} end, s.form_key) as source
@@ -688,8 +785,9 @@ export function formsAdmin(getDb: GetDb, opts: FormsAdminOptions) {
     if (!sub) return c.notFound();
     const customer = await savePerson(db, { ...sub, at: sub.created_at, answers: sub.data }, c.get("user"));
     if (!customer) return c.notFound();
-    await addNote(db, customer.id, { kind: pickNoteKind(body.kind) ?? "note", body: text, at: wallTime(body.at), timeZone: viewerZone(c, tz) }, c.get("user"));
-    return c.redirect(withFlash(subUrl(id), "note"), 303);
+    // About this enquiry, where this page is its lead's; about the person otherwise.
+    await addNote(db, customer.id, { kind: pickNoteKind(body.kind) ?? "note", body: text, at: wallTime(body.at), timeZone: viewerZone(c, tz), leadId: opts.outcomes ? await leadOf(db, id) : null }, c.get("user"));
+    return c.redirect(withFlash(selfOf(c, id), "note"), 303);
   });
 
   app.post("/:id{[0-9]+}/status", async (c) => {
@@ -705,7 +803,7 @@ export function formsAdmin(getDb: GetDb, opts: FormsAdminOptions) {
     // Not spam after all: their person is saved now, as on any submission that comes in.
     if (row.was === "spam" && status !== "spam") await notSpam(c, getDb(c), id);
     // Archiving or marking spam is done with it: back to the list it left. Back to Open stays on it.
-    return c.redirect(withFlash(status === "read" ? subUrl(id) : base + VIEWS[viewOf(row.was)].path || "/", status), 303);
+    return c.redirect(withFlash(status === "read" ? selfOf(c, id) : backTo(c) || base + VIEWS[viewOf(row.was)].path || "/", status), 303);
   });
 
   return app;
@@ -720,6 +818,9 @@ const firstOf = (r: { data: Record<string, unknown> | null }) => (r.data?._first
 const exportCsv = (getDb: GetDb) => async (c: Context) => {
   const db = getDb(c);
   const f = readFilter(c);
+  // The chips are the Open tab's.
+  if (c.req.query("view") !== "open") f.queue = null;
+  if (f.queue === "unset") f.ids = await unsetLeads(db);
   const form = f.form ? (await formRow(db, f.form))?.form : null;
   // The tab it was asked from, or everything that is not spam.
   const statuses = VIEWS[c.req.query("view") as View]?.statuses ?? ["new", "read", "done"];
@@ -775,7 +876,7 @@ function readable(text: string): string {
 }
 
 /** Each destination, as a webhook's attempts are shown: how it went, what was sent, what came back, and what can be done. */
-function SentCard({ rows, self, timeZone }: { rows: Delivery[]; self: string; timeZone: string }) {
+function SentCard({ rows, self, kept = "", timeZone }: { rows: Delivery[]; self: string; /** The page's `?return=`, kept through a resend. */ kept?: string; timeZone: string }) {
   const pre = `mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-control bg-panel p-3 ${smallText}`;
   const label = `mt-2 ${smallText} font-semibold`;
   return (
@@ -784,7 +885,7 @@ function SentCard({ rows, self, timeZone }: { rows: Delivery[]; self: string; ti
         {rows.map((d) => {
           const stuck = d.status === "sending" && Date.now() - new Date(d.updated_at).getTime() >= STALE_MINUTES * 60_000;
           const resend = (
-            <form method="post" action={`${self}/deliveries/${d.id}/resend`} class="mt-2">
+            <form method="post" action={`${self}/deliveries/${d.id}/resend${kept}`} class="mt-2">
               <button class={d.status === "sent" ? quietClass : buttonClass} aria-label={`Resend to ${d.title}`}>{d.status === "due" ? "Send now" : "Resend"}</button>
             </form>
           );
@@ -798,6 +899,7 @@ function SentCard({ rows, self, timeZone }: { rows: Delivery[]; self: string; ti
                 {d.status === "waiting" ? "Sent when the form is finished." : d.attempts > 1 ? <>Tried {d.attempts} times, last <When at={d.updated_at} timeZone={timeZone} /></> : <When at={d.sent_at ?? d.updated_at} timeZone={timeZone} />}
               </p>
               {d.error ? <p class={`mt-1 ${smallText}`}>{d.error}</p> : null}
+              {d.external_id ? <p class={`mt-1 break-all ${smallText} text-ink-2`}>Their id: {d.external_id}</p> : null}
               {d.body || d.response_body ? (
                 <details class="mt-2">
                   <summary class={`cursor-pointer ${smallText} text-ink-2`}>What was sent</summary>
@@ -838,14 +940,35 @@ function DestinationsCard({ list }: { list: Destination[] }) {
 
 // ---- a submission's booking, payment and the notes on its person ----------
 
+/** What happened to the lead, newest first: its status changing, and what a job read from another system. */
+function ActivityCard({ rows, timeZone }: { rows: Activity[]; timeZone: string }) {
+  return (
+    <Section title="Activity">
+      <ol class="flex flex-col gap-4">
+        {rows.map((a) => (
+          <li class="border-l-2 border-line pl-3">
+            <p class={`${smallText} text-ink-3`}>
+              <span class="font-semibold text-ink-2">{ACTIVITY_LABELS[a.kind]}</span> · <When at={a.happened_at} timeZone={timeZone} />
+              {a.source !== "team" ? ` · ${a.source}` : a.actor ? ` · ${a.actor}` : ""}
+            </p>
+            <p class="mt-0.5 break-words">{a.title}</p>
+            {a.body ? <p class={`mt-0.5 whitespace-pre-wrap break-words ${smallText} text-ink-2`}>{a.body}</p> : null}
+          </li>
+        ))}
+      </ol>
+    </Section>
+  );
+}
+
 /**
  * The person's notes: the CRM's timeline box (a note, or a call, email,
  * meeting or text, now or at another time) and what is logged, newest first.
+ * `own`: the submission made a lead, so a new note is about this enquiry; the person's other notes show beside it.
  */
-function NotesCard({ action, email, notes, timeZone, one, backdate }: { action: string; email: string; notes: Note[]; timeZone: string; one: string; backdate: boolean }) {
+function NotesCard({ action, email, notes, timeZone, one, own, backdate }: { action: string; email: string; notes: Note[]; timeZone: string; one: string; own: boolean; backdate: boolean }) {
   return (
     <Section title="Notes">
-      <p class={`mb-4 ${smallText} text-ink-3`}>About {email}, on every {one} from them.</p>
+      <p class={`mb-4 ${smallText} text-ink-3`}>{own ? `A new note is about this ${one}. Notes about ${email} show here too.` : `About ${email}, on every ${one} from them.`}</p>
       <NoteForm action={action} backdate={backdate} />
       {notes.length ? (
         <ol class="mt-6 flex flex-col gap-4">

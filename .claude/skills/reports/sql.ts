@@ -82,6 +82,16 @@ function ms(date: string): number {
   return t;
 }
 
+/** A real calendar day, written YYYY-MM-DD. */
+export function validDay(date: string): boolean {
+  try {
+    ms(date);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function addDays(date: string, n: number): string {
   return iso(ms(date) + n * DAY);
 }

@@ -169,6 +169,7 @@ test("the private views need the team header; opening reads, Archive and spam mo
     const [{ id }] = await s.db.sql`select id::text as id from submissions`;
 
     let inbox = await (await app.request("https://site.example/admin/submissions?q=ann", { headers: team })).text();
+    assert.match(inbox, /href="\/admin\/submissions\/\d+\?return=%2Fadmin%2Fsubmissions%3Fq%3Dann"/, "a filtered list is the way back from its rows, in any app");
     assert.match(inbox, /ann@example.com/);
     assert.match(inbox, /Open \(1 new\)/);
     for (const path of ["/admin/submissions", "/admin/submissions/archived", "/admin/submissions/spam", `/admin/submissions/${id}`]) {
@@ -900,6 +901,128 @@ test("a failure right after the questions become a submission still sends the le
     globalThis.fetch = real;
     console.error = silent;
     delete process.env.LEAD_WEBHOOK_URL;
+    await s.drop();
+  }
+});
+
+test("a service area refuses a ZIP outside it with the answers kept, and takes a nine-digit ZIP inside it", async (t) => {
+  const s = await setUp(t);
+  if (!s) return;
+  try {
+    await seedForm(s.db, { ...CONTACT_FORM, key: "quote", fields: [...CONTACT_FORM.fields, { name: "zip", label: "ZIP code", type: "text", required: true }] }, "website");
+    const app = new Hono();
+    app.route("/", formRoutes(() => s.db, { source: "website", serviceZips: ["78703"], page: (_c, title, body) => `<title>${title}</title>${String(body)}` }));
+    const stamp = await makeStamp("quote", Date.now() - 10_000);
+    const out = await post(app, "/forms/quote", { name: "Ann", email: "ann@example.com", zip: "90210", _started: stamp });
+    assert.equal(out.status, 422);
+    const page = await out.text();
+    assert.match(page, /Sorry, we don&#39;t serve that ZIP code\.|Sorry, we don't serve that ZIP code\./);
+    assert.match(page, /value="90210"/);
+    assert.equal((await s.db.sql`select count(*)::int as n from submissions`)[0].n, 0);
+    const inside = await post(app, "/forms/quote", { name: "Ann", email: "ann@example.com", zip: "78703-1234", _started: stamp });
+    assert.equal(inside.status, 303);
+    assert.equal((await s.db.sql`select data->>'zip' as zip from submissions`)[0].zip, "78703-1234");
+  } finally {
+    await s.drop();
+  }
+});
+
+test("a service area holds on every step of a stepped form, however the list was written", async (t) => {
+  const s = await setUp(t);
+  if (!s) return;
+  try {
+    await s.db.sql`insert into forms (key, title, fields) values
+      ('first', 'First', '[{"name":"zip","label":"ZIP code","type":"text","required":true},{"name":"more","label":"More","type":"page"},{"name":"name","label":"Name","type":"text"}]'::jsonb),
+      ('later', 'Later', '[{"name":"name","label":"Name","type":"text"},{"name":"where","label":"Where","type":"page"},{"name":"zip","label":"ZIP code","type":"text","required":true}]'::jsonb)`;
+    const app = new Hono();
+    // a number, a stray space, a nine-digit ZIP, a leading zero a spreadsheet dropped and a blank cell
+    app.route("/", formRoutes(() => s.db, { source: "website", serviceZips: [78703, " 78704", "78705-1234", 1002, ""], page: (_c, title, body) => `<title>${title}</title>${String(body)}` }));
+    // the first step
+    assert.equal((await post(app, "/forms/first", { zip: "90210", _started: await makeStamp("first", Date.now() - 10_000) })).status, 422);
+    assert.equal((await s.db.sql`select count(*)::int as n from submission_drafts`)[0].n, 0);
+    // a later step
+    const start = await post(app, "/forms/later", { name: "Ann", _started: await makeStamp("later", Date.now() - 10_000) });
+    const key = hidden(await (await app.request(`https://site.example${start.headers.get("location")}`, { headers: { host: "site.example" } })).text(), "_draft")!;
+    const out = await post(app, "/forms/later", { _draft: key, _step: "1", zip: "90210" });
+    assert.equal(out.status, 422);
+    assert.match(await out.text(), /serve that ZIP code/);
+    for (const zip of ["78704", "78705", "78703-9999", "01002"]) {
+      const again = await post(app, "/forms/later", { name: "Ann", _started: await makeStamp("later", Date.now() - 10_000 - Number(zip.slice(0, 5))) });
+      const k = hidden(await (await app.request(`https://site.example${again.headers.get("location")}`, { headers: { host: "site.example" } })).text(), "_draft")!;
+      assert.equal((await post(app, "/forms/later", { _draft: k, _step: "1", zip })).status, 303, zip);
+    }
+  } finally {
+    await s.drop();
+  }
+});
+
+test("where a submission's page is its lead's: phone search, the chips, where each lead stands, notes per enquiry, and the way back to a filtered list", async (t) => {
+  const s = await setUp(t);
+  if (!s) return;
+  try {
+    const app = new Hono();
+    app.route("/", formRoutes(() => s.db, { source: "website", page: (_c, title, body) => `<title>${title}</title>${String(body)}` }));
+    app.route("/admin/leads", formsAdmin(() => s.db, { base: "/admin/leads", css: "/site.css", timeZone: "America/Chicago", label: "Leads", outcomes: true }));
+    for (const message of ["first", "second"]) await post(app, "/forms/contact", { name: "Ann", email: "ann@example.com", phone: "(512) 555-0100", message, _started: await oldStamp() });
+    await post(app, "/forms/contact", { name: "Bo", email: "bo@example.com", phone: "512.555.0111", message: "hi", _started: await oldStamp() });
+    const [first, second, bo] = (await s.db.sql`select id::text as id from submissions order by id`).map((r) => r.id);
+    const get = async (path: string) => (await app.request(`https://site.example${path}`, { headers: team })).text();
+    const rows = (page: string) => [...page.matchAll(/(ann|bo)@example\.com/g)].map((m) => m[1]);
+
+    // a phone finds its lead however either was typed; a name search is not read as one
+    assert.deepEqual(rows(await get("/admin/leads?q=512-555-0111")), ["bo"]);
+    assert.deepEqual(rows(await get("/admin/leads?q=5550100")), ["ann", "ann"]);
+    assert.deepEqual(rows(await get("/admin/leads?q=bo")), ["bo"]);
+    assert.deepEqual(rows(await get("/admin/leads?q=555")), [], "too few digits to be a phone");
+    assert.deepEqual(rows(await get(`/admin/leads?q=${encodeURIComponent("+1 512 555 0111")}`)), ["bo"], "a country code the stored number does not carry");
+
+    // the list: a date beside the search, the rest behind More filters, and no status on anyone yet
+    let list = await get("/admin/leads");
+    assert.match(list, /placeholder="Name, email or phone"/);
+    assert.match(list, /More filters/);
+    assert.equal((list.match(/No status yet<\/span>/g) ?? []).length, 3);
+
+    // a status saved on a lead shows in its row and on its timeline, once
+    for (let i = 0; i < 2; i++) assert.equal((await post(app, `/admin/leads/${first}/outcome`, { outcome: "sold", sold: "1,200" }, team)).status, 303);
+    const timeline = await s.db.sql`select kind, title, source, actor::text as actor from lead_activities order by id`;
+    assert.deepEqual(timeline, [{ kind: "status_change", title: "Sold", source: "team", actor: "owner@example.com" }, { kind: "sale", title: "Sold for 1200.00", source: "team", actor: "owner@example.com" }]);
+    list = await get("/admin/leads");
+    assert.match(list, />Sold</);
+    assert.match(list, /Sold for 1200\.00/, "the last thing that happened");
+    const page = await get(`/admin/leads/${first}`);
+    assert.match(page, />Activity</);
+    assert.match(page, /Archive moves this lead out of Open\. It still counts in reports\./);
+    assert.doesNotMatch(await get(`/admin/leads/${bo}`), />Activity</, "nothing has happened to Bo's");
+
+    // the chips: opening one read it, and one has a status
+    assert.deepEqual(rows(await get("/admin/leads?queue=new")), ["ann"], "her second, unopened");
+    assert.deepEqual(rows(await get("/admin/leads?queue=unset")), ["bo", "ann"]);
+    assert.match(await get("/admin/leads?queue=unset"), /aria-current="true"[^>]*>\s*No status yet/);
+    // a status read from another system is a status: the chip and the row agree
+    await s.db.sql`update leads set external_status = 'Quoted' where submission_id = ${bo}::bigint`;
+    assert.deepEqual(rows(await get("/admin/leads?queue=unset")), ["ann"]);
+    assert.match(await get("/admin/leads"), />Quoted</);
+    await s.db.sql`update leads set external_status = null where submission_id = ${bo}::bigint`;
+
+    // a note is about the enquiry it was written on; one about the person shows on each of theirs
+    await post(app, `/admin/leads/${first}/notes`, { body: "Wants the blue one", kind: "call" }, team);
+    const [{ id: ann }] = await s.db.sql`select id::text as id from customers where email = 'ann@example.com'`;
+    await s.db.sql`insert into customer_notes (customer_id, kind, body) values (${ann}::bigint, 'note', 'Prefers email')`;
+    assert.match(await get(`/admin/leads/${first}`), /Wants the blue one[\s\S]*Prefers email|Prefers email[\s\S]*Wants the blue one/);
+    const other = await get(`/admin/leads/${second}`);
+    assert.ok(other.includes("Prefers email") && !other.includes("Wants the blue one"));
+    assert.match(await get("/admin/leads?q=ann"), /Call: Wants the blue one/, "the newest thing on her first lead");
+
+    // from a filtered list a lead's page goes back to it, through a save and an archive; never off this section
+    const back = "/admin/leads?q=ann";
+    const kept = `?return=${encodeURIComponent(back)}`;
+    assert.ok((await get(back)).includes(`href="/admin/leads/${first}${kept.replace(/&/g, "&amp;")}"`));
+    assert.doesNotMatch(await get("/admin/leads"), /return=/, "a plain list needs no way back");
+    assert.ok((await get(`/admin/leads/${first}${kept}`)).includes(`<a href="${back}"`));
+    assert.equal((await post(app, `/admin/leads/${first}/notes${kept}`, { body: "Again" }, team)).headers.get("location"), `/admin/leads/${first}${kept}&saved=note`);
+    assert.equal((await post(app, `/admin/leads/${first}/status${kept}`, { status: "done" }, team)).headers.get("location"), `${back}&saved=done`);
+    assert.equal((await post(app, `/admin/leads/${second}/status?return=${encodeURIComponent("//evil.example")}`, { status: "done" }, team)).headers.get("location"), "/admin/leads?saved=done");
+  } finally {
     await s.drop();
   }
 });

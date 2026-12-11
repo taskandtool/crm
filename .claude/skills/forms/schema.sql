@@ -148,6 +148,8 @@ create table if not exists lead_deliveries (
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now()
 );
+-- The id the destination gave the lead, when its answer had one: what a later read of that system matches on.
+alter table lead_deliveries add column if not exists external_id text;
 create unique index if not exists lead_deliveries_once on lead_deliveries (submission_id, destination_id);
 create index if not exists lead_deliveries_failed on lead_deliveries (updated_at desc) where status = 'failed';
 

@@ -131,7 +131,39 @@ const NAME = /^[a-z][a-z0-9_]{0,39}$/;
 export const PHOTO_PATH = /^\/_files\/[\w-]{22}$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-export function validate(fields: Field[], input: Input): Validated {
+/**
+ * What a question named `zip` accepts: five digits, or nine with or without the hyphen. Kept as text, so a leading zero stays.
+ * No character class around the hyphen: a browser reads `pattern` in the mode where a bare one there is an error, and then checks nothing.
+ */
+export const US_ZIP_PATTERN = "[0-9]{5}((-| )?[0-9]{4})?";
+const US_ZIP = new RegExp(`^${US_ZIP_PATTERN}$`);
+
+/**
+ * Whether a phone answer holds a number someone can be called back on, judged
+ * by its digits: however it is spaced, dotted, hyphenated, slashed or
+ * bracketed, a stray extra + included. With no country code it is a US or
+ * Canadian number: ten digits (a leading 1 allowed), the area code starting 2
+ * to 9, so 555-0100 and 123-456-7890 are refused. With another country's code
+ * (+44, 0044 or 01144 …) it is 8 to 15 digits. An extension (x12, ext. 12)
+ * may follow. Words are refused: the answer goes to a CRM and a dialler as it
+ * was typed.
+ */
+export function validPhone(value: string): boolean {
+  const main = value.trim().replace(/^tel:/i, "").replace(/[\s,;]*(?:ext\.?|x)\s*\d{1,6}$/i, "");
+  if (/[^\d\s+().\-\/]/.test(main)) return false;
+  const digits = main.replace(/\D/g, "");
+  // A + before the first digit, or the 00 or 011 a number abroad is dialled with, is a country code.
+  const abroad = /^\D*\+/.test(main) ? digits : /^(?:00|011)(?=[1-9])/.test(digits) ? digits.replace(/^(?:00|011)/, "") : null;
+  if (abroad && !abroad.startsWith("1")) return abroad.length >= 8 && abroad.length <= 15;
+  return /^1?[2-9]\d{9}$/.test(abroad ?? digits);
+}
+
+/**
+ * `zips` is the business's service area, five-digit ZIPs: with any in it, a
+ * question named `zip` takes only those (a nine-digit ZIP by its first five).
+ * Empty or left out, every ZIP is taken.
+ */
+export function validate(fields: Field[], input: Input, zips?: ReadonlySet<string>): Validated {
   const errors: Errors = {};
   const values: Input = {};
   const sub: Submission = { name: null, email: null, phone: null, data: {} };
@@ -226,8 +258,17 @@ export function validate(fields: Field[], input: Input): Validated {
         continue;
       }
     } else if (f.type === "tel") {
-      if (!/^[+()\d\s.\-x]{5,}$/i.test(one)) {
-        errors[f.name] = "Enter a phone number using digits.";
+      if (!validPhone(one)) {
+        errors[f.name] = "Enter a phone number with its area code, like (555) 555-0123.";
+        continue;
+      }
+    } else if (f.name === "zip" && f.type === "text") {
+      if (!US_ZIP.test(one)) {
+        errors[f.name] = "Enter a 5-digit ZIP code.";
+        continue;
+      }
+      if (zips?.size && !zips.has(one.slice(0, 5))) {
+        errors[f.name] = "Sorry, we don't serve that ZIP code.";
         continue;
       }
     }

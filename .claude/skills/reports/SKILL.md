@@ -112,7 +112,7 @@ over as a deliverable (the `work` skill). A deliverable is a file:
 | `schema.sql` | `report_snapshots`, the SEO figures a job saved; `ad_spend`, what ads cost |
 | `leads.tsx` | `loadLeadReport`, `reportQuery`, `LeadReportBody`, `ReportPeriods`, `LeadKpis`, `LeadTrends`, `LeadFunnel`, `LeadBreakdown`, `breakdown`, `costPerLead` |
 | `ad-spend.ts` | `saveAdSpend`: what a daily job saves |
-| `cli.ts` | `reportsCli`: `reports.mjs` summary, spend, outcome |
+| `cli.ts` | `reportsCli`: `reports.mjs` summary, spend, outcome, activity |
 | `seo-report.tsx` | `SeoReport` and `Notes` |
 | `print.ts` | `printToPdf`, `findChrome`, `fileUrl`. Machine only |
 | `test/` | copy with the files and keep green |

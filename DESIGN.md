@@ -18,7 +18,8 @@ light, clearly ranked. That comes from four things, in this order:
 3. **People as faces.** Every person has an initials avatar in the same
    colour on every page, and every nav item has an icon.
 4. **Colour that means something.** The accent for actions, green for good
-   news, red for late, a tint per person. Everything else is grey.
+   news, red for late and for a form answer to fix, a tint per person.
+   Everything else is grey.
 
 ## Color roles
 
@@ -31,6 +32,7 @@ light, clearly ranked. That comes from four things, in this order:
 | `--color-accent` / `accent-ink` / `accent-hover` | The one action colour: a page's primary button, a count in the nav, a link, the focus ring. As a badge it is a 10% tint with accent text, never filled: a filled accent is a button. |
 | `--color-good` | Good news only: a figure up on last period, paid, won. Text or a 10% tint, never a fill. |
 | `--color-late` | Past its day, and nothing else: an overdue task ("Overdue"), an event not marked after its time ("Overdue"), an invoice past due ("Past due"). Always with the words; never colour alone. A figure going down is not late: it takes a neutral chip. |
+| `--color-error` | A form answer to fix, on the forms people fill in (`src/forms/render.tsx`): the message, its mark and the field's edge. Always with the words. |
 | `--color-hue-1` … `hue-6` | Avatars only: initials on a 12% tint of one hue, picked from the name (`Avatar` in `src/views/ui.tsx`). Never for anything else. |
 | `--color-line` | Hairlines between rows and around cards, and a button's ring. |
 | `--color-line-strong` | An input's, select's or checkbox's edge, and a link's underline: 3:1 on every ground, as WCAG 1.4.11 asks of a field's boundary. |
@@ -259,7 +261,7 @@ Hex values or default Tailwind colours in markup; Tailwind's default text
 sizes in `src/views/` (the five tokens only); gradients, blur, glass,
 gradient text; `animate-*`; tracking or leading overrides; weights above
 semibold; arbitrary text sizes; a hue token used for anything but an
-avatar; red for anything that is not late; a card drawn around something
+avatar; red for anything that is not late or a form answer to fix; a card drawn around something
 that is not one thing; more than two visible actions on a list row; two
 primary buttons in view; a hand-written button or input class; underlined
 text standing in for a button; em dashes in interface copy.

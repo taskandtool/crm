@@ -135,3 +135,12 @@ test("a return path that resolves off the site is refused, and a flash never lea
   assert.ok(!withFlash("/.//evil.example", "done").startsWith("//"));
   assert.equal(withFlash("/admin/forms?after=x", "done"), "/admin/forms?saved=done");
 });
+
+test("a compact search keeps its first filter beside it and folds the rest behind More filters, open when one is chosen", async () => {
+  const f = (name: string, value: string | null) => ({ name, label: name, options: [{ value: "a", label: "A" }], value });
+  const shut = await render(SearchBar({ action: "/admin/leads", target: "#results", compact: true, filters: [f("days", null), f("form", null), f("source", null)] }));
+  assert.match(shut, /name="days"[\s\S]*<details class="open:w-full"><summary[^>]*>More filters<\/summary>[\s\S]*name="form"[\s\S]*name="source"/);
+  const open = await render(SearchBar({ action: "/admin/leads", target: "#results", compact: true, filters: [f("days", null), f("form", "a"), f("source", null)] }));
+  assert.match(open, /<details class="open:w-full" open="">\s*<summary[^>]*>More filters \(1\)<\/summary>/);
+  assert.doesNotMatch(await render(SearchBar({ action: "/admin/leads", target: "#results", compact: true, filters: [f("days", null)] })), /More filters/);
+});

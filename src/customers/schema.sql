@@ -117,4 +117,28 @@ create unique index if not exists leads_submission on leads (submission_id) wher
 create unique index if not exists leads_booking on leads (booking_id) where booking_id is not null;
 create index if not exists leads_status_recent on leads (status, created_at desc, id desc);
 create index if not exists leads_customer on leads (customer_id, created_at desc);
+-- A note is about the person (lead_id null: it shows on every enquiry of theirs) or about one enquiry.
+alter table customer_notes add column if not exists lead_id bigint references leads (id) on delete set null;
+create index if not exists customer_notes_lead on customer_notes (lead_id, happened_at desc, id desc) where lead_id is not null;
+
+-- What happened to a lead, in order: its status changing here, and whatever a job reads from the
+-- client's own CRM or phone system (a call, an appointment, a sale). The team's own words are
+-- customer_notes. A job writes each thing once: the same source and external_key updates the row.
+create table if not exists lead_activities (
+  id            bigserial primary key,
+  lead_id       bigint not null references leads (id) on delete cascade,
+  kind          text not null check (kind in ('call', 'email', 'text', 'meeting', 'appointment', 'status_change', 'sale', 'note')),
+  title         text not null,
+  body          text,
+  source        text not null default 'team',
+  external_key  text,
+  actor         citext,
+  happened_at   timestamptz not null default now(),
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+create unique index if not exists lead_activities_once on lead_activities (lead_id, source, external_key) where external_key is not null;
+create index if not exists lead_activities_recent on lead_activities (lead_id, happened_at desc, id desc);
+comment on table lead_activities is 'A lead''s timeline: status changes made here, and calls, appointments and sales a job read from another system. source says where from (team, or the system''s name); external_key is that system''s id for it.';
+comment on column customer_notes.lead_id is 'The enquiry this note is about; null when it is about the person.';
 comment on table leads is 'One enquiry from a customer: from a form, an online booking, or added by the team. Open until converted to a deal or archived with a reason.';

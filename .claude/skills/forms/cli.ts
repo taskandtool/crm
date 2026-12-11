@@ -65,7 +65,8 @@ checkbox, radio (with "options"; "cards": true for big answer cards, "option_ima
 [{ "key", "label", "price_cents", "unit"?, "image"?, "max"? }]), page (starts a new step),
 booking (with "booking_type": a booking type's slug), payment (last; "currency"?, "fees"?: [{ "label",
 "price_cents", "when"?: { "field", "is" } }], "tax_rate_id"?). Name fields name, email and phone
-so the CRM finds the person.
+so the CRM finds the person. A tel needs its area code; a text field named zip takes a US ZIP
+(5 or 9 digits), so name another country's postcode.
 
 Prints what happened first, then Next: (show prints the JSON alone). Errors go to stderr with a
 Try: line; exit 1 when refused, 2 when misused.`;

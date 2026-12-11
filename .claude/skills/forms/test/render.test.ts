@@ -57,12 +57,33 @@ test("after an error each answer comes back and each message is wired to its fie
   assert.match(h, /role="alert"/);
   assert.match(h, /href="#f-contact-email"/);
   assert.match(h, /id="f-contact-email"[^>]*aria-invalid="true" aria-describedby="f-contact-email-help f-contact-email-error"/);
-  assert.match(h, /<p id="f-contact-email-error"[^>]*>Enter an email address/);
+  assert.match(h, /<p id="f-contact-email-error"[^>]*><svg[^>]*aria-hidden="true"[^>]*>.*?<\/svg><span>Enter an email address/);
   assert.match(h, /value="ann@example"/);
   assert.match(h, /<option value="Small" selected="">/);
   assert.match(h, /value="Bath" id="f-contact-rooms-1" checked=""/);
   assert.doesNotMatch(h, /value="Kitchen" id="f-contact-rooms-0" checked/);
   assert.match(h, /name="news" value="yes" class="mt-1" checked=""/);
+});
+
+test("an error is the error colour with a mark; a step shows the one line, a whole form lists links to its fields", () => {
+  const errors = { name: "Please fill this in." };
+  const whole = html({ errors });
+  assert.match(whole, /<p id="f-contact-name-error" class="[^"]*text-error[^"]*"><svg[^>]*aria-hidden="true"[^>]*>.*?<\/svg><span>Please fill this in\.<\/span>/);
+  assert.match(whole, /id="f-contact-name"[^>]*aria-\[invalid=true\]:border-error/);
+  assert.match(whole, /href="#f-contact-name"/);
+  const step = html({ errors, step: { index: 1, count: 3, label: "You", key: "k" } });
+  assert.match(step, /role="alert"/);
+  assert.doesNotMatch(step, /href="#f-contact-name"/);
+});
+
+test("a phone shows how to write one; a ZIP question asks the browser for five or nine digits", () => {
+  assert.match(html(), /type="tel" inputmode="tel" autocomplete="tel" placeholder="\(555\) 555-0123"/);
+  const zip = String(FormView({ form: { ...form, fields: [{ name: "zip", label: "ZIP code", type: "text" }] }, stamp: "1" }));
+  assert.match(zip, /inputmode="numeric" autocomplete="postal-code" pattern="([^"]+)"/);
+  // the browser compiles it this way; a pattern it cannot compile is ignored without a word
+  const browser = new RegExp(`^(?:${zip.match(/pattern="([^"]+)"/)?.[1]})$`, "v");
+  assert.equal(browser.test("78703-1234"), true);
+  assert.equal(browser.test("7870"), false);
 });
 
 test("a photo field picks a file and posts only the path its upload got", () => {

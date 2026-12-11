@@ -80,7 +80,7 @@ import { completePaidSubmission } from "./forms/store";
 import { paymentsAdmin } from "./payments/admin";
 import { invoiceEvents } from "./invoices/webhook";
 import { loadLeadReport, reportQuery } from "./reports/leads";
-import { addDays as addReportDays, todayIn as todayInZone } from "./reports/sql";
+import { todayIn as todayInZone } from "./reports/sql";
 import { ReportsPage } from "./views/reports";
 import { stripeWebhook } from "./payments/webhook";
 import { quotesFor } from "./invoices/quotes";
@@ -989,10 +989,9 @@ if (invoicesCfg) {
 // ---- leads ------------------------------------------------------------------
 // The lead report (views/reports.tsx): figures and charts narrowed by the query string.
 app.get("/reports", async (c) => {
-  const { days, by, filter } = reportQuery((k) => c.req.query(k));
-  const lastDay = todayInZone(cfg.time_zone);
-  const report = await loadLeadReport(c.var.db, { period: { from: addReportDays(lastDay, 1 - days), to: lastDay }, zone: cfg.time_zone, currency: dealsCfg.currency, filter });
-  return c.html(<ReportsPage user={c.var.user} report={report} days={days} by={by} />);
+  const ask = reportQuery((k) => c.req.query(k), cfg.time_zone);
+  const report = await loadLeadReport(c.var.db, { period: ask.period, zone: cfg.time_zone, currency: dealsCfg.currency, filter: ask.filter });
+  return c.html(<ReportsPage user={c.var.user} report={report} ask={ask} zone={cfg.time_zone} />);
 });
 
 // One enquiry each, open until converted to a deal or archived (crm/leads.ts).

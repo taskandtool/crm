@@ -30,6 +30,11 @@ change to a row, never a migration.
   convenience.
 - **A page with a form is a route, not a file.** It reads the owner's
   latest questions and a fresh spam stamp as it is served.
+- **`phone` and `zip` are checked.** A `tel` answer needs its area code
+  (another country's number needs its `+` code). A `text` question named
+  `zip` takes a US ZIP, five or nine digits. Name another country's
+  `postcode`. A service area is `formRoutes`' `serviceZips`: with any ZIP
+  in it, only those are taken.
 - **Spam** is a honeypot and a 3-second minimum (`data/spam.tsx`), nothing
   to set up. A post with no valid stamp gets a thank-you and is dropped. A
   filled honeypot or a post that comes too fast is kept as spam, because a
@@ -125,11 +130,11 @@ it), and `background` for an app whose database closes with the response.
 | `fields.ts` | `Field`, `Form`, `validate`, `checkFields` (step order too), `stepsOf` |
 | `routes.tsx` | `formRoutes(getDb, { source, page, steps? })`: POST `/forms/:key`, `/forms/:key/next` (a step), `/forms/:key/start` (a page of its own), `/forms/:key/thanks`; `embedForm` |
 | `render.tsx` | `FormView`: one step of a form, accessible, answers put back |
-| `destinations.ts` | `leadMoment`, `leadFields`, `fillTemplate`, `deliveriesOf`, `resendDelivery`, `destinationsOf`, `checkDestination` |
+| `destinations.ts` | `leadMoment`, `leadFields`, `fillTemplate`, `deliveriesOf`, `resendDelivery`, `destinationsOf`, `checkDestination`, `returnedId` (the id a destination's answer gave the lead, kept on its delivery) |
 | `store.ts` | `loadForm`, `seedForm`, `insertOnce`, `submitKey`, `saveSubmitter`, drafts, `completePaidSubmission`, `CONTACT_FORM` (the name, email, phone and message form, seeded as `contact`) |
 | `steps.ts` | the contract a booking or payment step implements |
 | `price.ts`, `linked.ts` | what a submission costs; its booking and payment, for showing |
-| `admin.tsx` | `formsAdmin(getDb, { base, css, timeZone, nav?, Frame?, links? })`: the submissions list (Open, Archived, Spam) with each one's booking, payment and the person's notes, so it needs the `booking`, `payments` and `customers` skills' code beside it; `formEditor(getDb, { base, css, timeZone, source, submissions })`: the forms, the editor, not finished; both export CSV, for an app that lets the team set forms up (the CRM) |
+| `admin.tsx` | `formsAdmin(getDb, { base, css, timeZone, nav?, Frame?, links?, outcomes? })`: the submissions list (Open, Archived, Spam) with each one's booking, payment and the person's notes (`outcomes`, for an app with no lead pages of its own: each lead's status, timeline and own notes here), so it needs the `booking`, `payments` and `customers` skills' code beside it; `formEditor(getDb, { base, css, timeZone, source, submissions })`: the forms, the editor, not finished; both export CSV, for an app that lets the team set forms up (the CRM) |
 | `files.ts` | `devFiles()`: `/_files` on the dev server (`src/server.ts`) |
 | `consent.ts` | `textingBox`, `consentWords`: the texting box's words, from the business (`data/business.ts`) |
 | `origin.ts`, `cart.js`, `cli.ts` | where the visitor came from; the cart; `formsCli` for `scripts/forms.mjs` |

@@ -27,9 +27,10 @@
   --color-accent-ink: #ffffff;
   --color-accent-hover: color-mix(in oklab, var(--color-accent) 85%, black);
 
-  /* Meaning: good news and late. Text in them stays 4.5:1 on their 10% tint */
+  /* Meaning: good news, late, and an answer to fix. Text in them stays 4.5:1 on their 10% tint */
   --color-good: #067647;                      /* a figure up, paid, won: 5.7:1 on surface */
   --color-late: #b42318;                      /* past its day, and nothing else: 6.6:1 on surface */
+  --color-error: #b42318;                     /* a form answer to fix, on the forms people fill in: 6.6:1 on surface */
 
   /* Avatars: a person's initials on a 12% tint of one of six hues, picked
      from their name, so the same person is the same colour everywhere */

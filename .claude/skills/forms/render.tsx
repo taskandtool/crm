@@ -9,7 +9,7 @@
 // Usually reached through embedForm (routes.tsx), which loads the row and
 // makes the stamp.
 import type { Child } from "hono/jsx";
-import { BACK_FIELD, DRAFT_FIELD, isAnswer, phoneField, STEP_FIELD, TEXT_CONSENT_FIELD, type Field, type Form, type Errors, type Input } from "./fields";
+import { US_ZIP_PATTERN, BACK_FIELD, DRAFT_FIELD, isAnswer, phoneField, STEP_FIELD, TEXT_CONSENT_FIELD, type Field, type Form, type Errors, type Input } from "./fields";
 import { SpamFields } from "../data/spam";
 import { REFERRER_FIELD, UTM_FIELD } from "./origin";
 import { formatMoney } from "../payments/money";
@@ -21,10 +21,14 @@ export function LinkedText({ text }: { text: string }) {
 }
 
 const control =
-  "w-full min-h-12 rounded-control border border-line-strong bg-surface px-3.5 py-2.5 text-copy text-ink outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-accent/25 aria-[invalid=true]:border-ink aria-[invalid=true]:border-2";
+  "w-full min-h-12 rounded-control border border-line-strong bg-surface px-3.5 py-2.5 text-copy text-ink outline-none transition-colors focus:border-accent focus:ring-2 focus:ring-accent/25 aria-[invalid=true]:border-2 aria-[invalid=true]:border-error aria-[invalid=true]:focus:border-error aria-[invalid=true]:focus:ring-error/25";
 const labelCls = "text-label font-semibold text-ink";
 const helpCls = "text-label text-ink-2";
-const errorCls = "text-label font-semibold text-ink";
+
+/** An error is the theme's `error` colour and this mark, so it is not told by colour alone. */
+function ErrorMark() {
+  return <svg viewBox="0 0 20 20" aria-hidden="true" fill="currentColor" class="mt-0.5 size-5 shrink-0 text-error"><path fill-rule="evenodd" clip-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" /></svg>;
+}
 
 /** Where a form with steps is: its index, how many, the step's label, and (after the first) the visitor's key. */
 export type StepPlace = { index: number; count: number; label: string | null; key?: string; back?: boolean };
@@ -57,7 +61,7 @@ export function FormView(props: {
   // came back with Back. Without JavaScript the button shows.
   const oneClick = !!step && fields.length === 1 && fields[0].type === "radio" && !!fields[0].cards;
   const button = (
-    <button type="submit" class="inline-flex min-h-12 w-full items-center justify-center rounded-control bg-accent px-6 font-semibold text-accent-ink transition-colors hover:bg-accent-hover sm:w-auto">
+    <button type="submit" class="inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-control bg-accent px-6 font-semibold text-accent-ink transition-colors hover:bg-accent-hover sm:w-auto">
       {last ? form.submit_label || "Send" : "Continue"}
     </button>
   );
@@ -65,15 +69,18 @@ export function FormView(props: {
     <form method="post" action={props.action ?? `${props.prefix ?? ""}/forms/${form.key}`} class="grid max-w-xl gap-6" onclick={oneClick ? "if(event.target.type==='radio')this.requestSubmit()" : undefined}>
       {step && step.count > 1 ? <StepHeading step={oneClick ? { ...step, label: null } : step} /> : null}
       {failed.length ? (
-        <div role="alert" class="rounded-card border border-line-strong bg-panel p-4">
-          <p class="font-semibold">Please fix the answers marked below, then send again.</p>
-          <ul class="mt-2 list-disc pl-5">
-            {failed.map((f) => (
-              <li>
-                <a href={`#${id(form, f)}`}>{f.label}</a>: {errors[f.name]}
-              </li>
-            ))}
-          </ul>
+        <div role="alert" class="rounded-card border border-error bg-error/5 p-4 text-error">
+          <p class="flex items-start gap-2 font-semibold"><ErrorMark /><span>Please check the answers marked below.</span></p>
+          {/* A whole form on one page lists them, each a link to its field; a step shows few enough to see. */}
+          {step ? null : (
+            <ul class="mt-2 list-disc pl-12">
+              {failed.map((f) => (
+                <li>
+                  <a href={`#${id(form, f)}`} class="text-error underline">{f.label}</a>: {errors[f.name]}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       ) : null}
       {fields.map((f) => (
@@ -99,7 +106,7 @@ export function FormView(props: {
       <div class="flex flex-wrap items-center gap-4">
         {oneClick ? <noscript>{button}</noscript> : button}
         {step?.key && step.back ? (
-          <button type="submit" name={BACK_FIELD} value="1" formnovalidate class="min-h-11 text-label font-semibold text-ink-2 underline underline-offset-2 hover:text-ink">Back</button>
+          <button type="submit" name={BACK_FIELD} value="1" formnovalidate class="min-h-11 cursor-pointer text-label font-semibold text-ink-2 underline underline-offset-2 hover:text-ink">Back</button>
         ) : null}
       </div>
     </form>
@@ -143,8 +150,9 @@ function FieldView({ form, field: f, value, error, values }: { form: Form; field
     </p>
   ) : null;
   const err = error ? (
-    <p id={`${fid}-error`} class={errorCls}>
-      {error}
+    <p id={`${fid}-error`} class="flex items-start gap-2 text-label font-semibold text-error">
+      <ErrorMark />
+      <span>{error}</span>
     </p>
   ) : null;
   const optional = f.required ? null : <span class="font-normal text-ink-3"> (optional)</span>;
@@ -299,6 +307,7 @@ function FieldView({ form, field: f, value, error, values }: { form: Form; field
     class: control,
   };
 
+  const zip = f.name === "zip" && f.type === "text";
   return (
     <div class="grid gap-2">
       <label for={fid} class={labelCls}>
@@ -326,8 +335,11 @@ function FieldView({ form, field: f, value, error, values }: { form: Form; field
         <input
           {...common}
           type={f.type === "number" ? "text" : f.type}
-          inputmode={INPUTMODE[f.type]}
+          inputmode={zip ? "numeric" : INPUTMODE[f.type]}
           autocomplete={autocomplete(f)}
+          pattern={zip ? US_ZIP_PATTERN : undefined}
+          title={zip ? "A 5-digit ZIP code" : undefined}
+          placeholder={f.type === "tel" ? "(555) 555-0123" : undefined}
           spellcheck={f.type === "email" ? false : undefined}
           value={one}
         />
@@ -339,7 +351,7 @@ function FieldView({ form, field: f, value, error, values }: { form: Form; field
 
 // type="number" drops what it cannot parse ("1,200") before the server sees
 // it, so a number is a text input with a numeric keyboard.
-const INPUTMODE: Partial<Record<Field["type"], "email" | "tel" | "decimal">> = { email: "email", tel: "tel", number: "decimal" };
+const INPUTMODE: Partial<Record<Field["type"], "email" | "tel" | "decimal" | "numeric">> = { email: "email", tel: "tel", number: "decimal" };
 
 const BY_NAME: Record<string, string> = {
   name: "name",

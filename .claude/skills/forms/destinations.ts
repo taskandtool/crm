@@ -49,6 +49,8 @@ export type Delivery = {
   response_status: number | null;
   response_body: string | null;
   error: string | null;
+  /** The id the destination gave the lead, when its answer had one. */
+  external_id: string | null;
   sent_at: Date | null;
   updated_at: Date;
 };
@@ -208,7 +210,32 @@ function emailText(f: Fields, o: { labels?: Record<string, string>; link?: strin
 
 // ---- sending ----------------------------------------------------------------------
 
-type Tried = { ok: boolean; status: number | null; response: string | null; error: string | null; retry: boolean };
+type Tried = { ok: boolean; status: number | null; response: string | null; error: string | null; retry: boolean; externalId?: string | null };
+
+/**
+ * The id a destination's answer gives the lead, when the answer is JSON with one: `id`, `lead_id` or `leadId`,
+ * under `lead` first (a top-level id may be the request's), then at the top, then under `data` or `result`.
+ * A number too large to have been read exactly is no id: a wrong one matches nothing later.
+ */
+export function returnedId(response: string): string | null {
+  let body: unknown;
+  try {
+    body = JSON.parse(response);
+  } catch {
+    return null;
+  }
+  const at = (o: unknown): string | null => {
+    if (!o || typeof o !== "object" || Array.isArray(o)) return null;
+    const r = o as Record<string, unknown>;
+    for (const k of ["id", "lead_id", "leadId"]) {
+      const v = r[k];
+      if ((typeof v === "string" && v.trim()) || (typeof v === "number" && Number.isSafeInteger(v))) return String(v).trim().slice(0, 200);
+    }
+    return null;
+  };
+  const top = body as Record<string, unknown> | null;
+  return at(top?.lead) ?? at(top) ?? at(top?.data) ?? at(top?.result);
+}
 
 /** What a destination is sent for these fields, as text: what the row keeps. */
 export function bodyFor(d: Pick<Destination, "kind" | "template">, fields: Fields, o: { labels?: Record<string, string>; link?: string } = {}): string {
@@ -259,9 +286,10 @@ async function tryOnce(env: Env, d: Destination, fields: Fields, body: string, d
       const refused = res.headers.get("x-tasktool-refusal");
       if (refused) return { ok: false, status: res.status, response: null, error: `Task & Tool refused the ${d.target} call: ${refused}`, retry: false };
     }
-    const response = (await res.text()).slice(0, KEEP_RESPONSE);
+    const answer = await res.text();
+    const response = answer.slice(0, KEEP_RESPONSE);
     return res.ok
-      ? { ok: true, status: res.status, response, error: null, retry: false }
+      ? { ok: true, status: res.status, response, error: null, retry: false, externalId: returnedId(answer) }
       : { ok: false, status: res.status, response, error: res.status >= 500 ? `${d.title} had a problem (${res.status}).` : `${d.title} refused this lead (${res.status}).`, retry: res.status === 429 || res.status >= 500 };
   } catch (e) {
     if ((e as Error).name === "TimeoutError") return { ok: false, status: null, response: null, error: `${d.title} did not answer in ${TIMEOUT_MS / 1000} seconds. It may have arrived: check there before you resend.`, retry: false };
@@ -337,7 +365,7 @@ async function sendDelivery(db: Db, env: Env, id: string, moment: Moment, o: Opt
   }
   await db.sql`
     update lead_deliveries set status = ${tried.ok ? "sent" : "failed"}, body = ${body.slice(0, KEEP_BODY)}, response_status = ${tried.status},
-      response_body = ${tried.response}, error = ${tried.error}, sent_at = case when ${tried.ok} then now() else sent_at end, updated_at = now()
+      response_body = ${tried.response}, error = ${tried.error}, external_id = coalesce(${tried.externalId ?? null}::text, external_id), sent_at = case when ${tried.ok} then now() else sent_at end, updated_at = now()
     where id = ${id}::bigint`;
   if (!tried.ok) await alertTeam(db, env, id, d, fields, tried.error ?? "Not sent", o);
 }
@@ -375,7 +403,7 @@ export async function leadMoment(db: Db, env: Env, submissionId: string, moment:
 export function deliveriesOf(db: Db, submissionId: string): Promise<Delivery[]> {
   return db.sql<Delivery>`
     select l.id::text as id, l.submission_id::text as submission_id, l.destination_id::text as destination_id, d.title, d.kind, l.status, l.attempts,
-           l.body, l.response_status, l.response_body, l.error, l.sent_at, l.updated_at
+           l.body, l.response_status, l.response_body, l.error, l.external_id, l.sent_at, l.updated_at
     from lead_deliveries l join lead_destinations d on d.id = l.destination_id
     where l.submission_id = ${submissionId}::bigint order by (l.status = 'failed') desc, d.title, l.id`;
 }

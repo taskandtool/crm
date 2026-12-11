@@ -10,8 +10,9 @@
 import type { Db } from "../data/db";
 import { tagWords } from "../forms/origin";
 import { AskAi } from "../admin/list";
+import { buttonClass, controlClass, Select } from "../admin/status";
 import { BarChart, bucketLabel, ChartScripts, formatNumber, FunnelChart, fromMinor, KpiRow, KpiTile, LineChart } from "./charts";
-import { addDays, adSpendQuery, days, leadRollupQuery, previousPeriod, run, type Grain, type Period } from "./sql";
+import { addDays, addMonths, adSpendQuery, days, leadRollupQuery, previousPeriod, run, todayIn, validDay, type Grain, type Period } from "./sql";
 
 export type LeadFigures = { leads: number; /** Those from a source with ad cost in the period: what cost per lead divides by. */ ad_leads: number; appointments: number; no_shows: number; sold: number; sold_cents: number; spend_cents: number; clicks: number; impressions: number };
 type LeadCell = LeadFigures & { day: string; source: string; campaign: string; content: string; term: string };
@@ -250,34 +251,71 @@ export function LeadBreakdown({ report: r, by, href, rowHref, locale = "en-US", 
   );
 }
 
-export const REPORT_PERIODS = [7, 30, 90, 365] as const;
-const periodLabel = (d: number) => (d === 365 ? "1 year" : `${d} days`);
+/** The picker's ranges, in its order. */
+const RANGES = [["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["month", "This month"], ["last_month", "Last month"], ["365", "Last year"], ["custom", "Custom dates"]] as const;
+export type ReportRange = (typeof RANGES)[number][0];
+const DEFAULT_RANGE: ReportRange = "30";
+/** The furthest back a custom range reaches. */
+const MAX_DAYS = 3660;
 
-/** What a report page's address asks for: `?days=30&by=campaign&source=facebook`. */
-export function reportQuery(query: (name: string) => string | undefined): { days: number; by: BreakdownBy; filter: ReportFilter } {
+export type ReportAsk = {
+  range: ReportRange;
+  period: Period;
+  /** The period as the page's links carry it: `{ range: "month" }`, `{ from, to }`, or nothing for the default. */
+  when: Record<string, string>;
+  by: BreakdownBy;
+  filter: ReportFilter;
+};
+
+/**
+ * What a report page's address asks for: `?range=month&by=campaign&source=facebook`, or
+ * `?from=2026-11-01&to=2026-11-15` for the team's own dates. Every range ends today in `zone`
+ * but last month. A named range wins over dates sent with it (the picker without JavaScript sends
+ * both). Dates that are not a real past range give the default; `range=custom` without them opens
+ * the date boxes on it.
+ */
+export function reportQuery(query: (name: string) => string | undefined, zone: string, now: Date = new Date()): ReportAsk {
   const filter: ReportFilter = {};
   for (const k of Object.keys(BREAKDOWNS) as BreakdownBy[]) {
     const v = query(k);
     if (v) filter[k] = v;
   }
-  return {
-    days: REPORT_PERIODS.find((d) => String(d) === query("days")) ?? 30,
-    by: (Object.keys(BREAKDOWNS) as BreakdownBy[]).find((k) => k === query("by")) ?? "source",
-    filter,
-  };
+  const by = (Object.keys(BREAKDOWNS) as BreakdownBy[]).find((k) => k === query("by")) ?? "source";
+  const today = todayIn(zone, now);
+  const asked = RANGES.find(([k]) => k === query("range"))?.[0];
+  const from = query("from") ?? "";
+  const to = query("to") ?? "";
+  if ((!asked || asked === "custom") && validDay(from) && validDay(to) && from <= to && to <= today && from >= addDays(today, -MAX_DAYS)) {
+    return { range: "custom", period: { from, to }, when: { from, to }, by, filter };
+  }
+  const range = asked ?? DEFAULT_RANGE;
+  const first = today.slice(0, 8) + "01";
+  const period: Period =
+    range === "month" ? { from: first, to: today }
+    : range === "last_month" ? { from: addMonths(first, -1), to: addDays(first, -1) }
+    : { from: addDays(today, 1 - (Number(range) || Number(DEFAULT_RANGE))), to: today };
+  return { range, period, when: range === DEFAULT_RANGE ? {} : { range }, by, filter };
 }
 
-/** The period's switch, for the page's header. */
-export function ReportPeriods({ base, days, by, filter }: { base: string; days: number; by: BreakdownBy; filter: ReportFilter }) {
+/** The period's picker, for the page's header: a range, or the team's own dates. A plain GET form. */
+export function ReportPeriods({ base, ask, zone }: { base: string; ask: ReportAsk; zone: string }) {
+  const custom = ask.range === "custom";
+  const today = todayIn(zone);
   return (
-    <nav aria-label="Period" class="inline-flex flex-wrap gap-0.5 rounded-control bg-panel p-1">
-      {REPORT_PERIODS.map((d) => (
-        <a href={`${base}?${new URLSearchParams({ days: String(d), by, ...filter })}`} aria-current={d === days ? "true" : undefined}
-          class={"inline-flex min-h-9 items-center rounded-control px-3 text-label font-medium no-underline " + (d === days ? "bg-surface text-ink shadow-card" : "text-ink-2 hover:text-ink")}>
-          {periodLabel(d)}
-        </a>
-      ))}
-    </nav>
+    <form method="get" action={base} aria-label="Period" class="flex flex-wrap items-end justify-end gap-2">
+      <input type="hidden" name="by" value={ask.by} />
+      {Object.entries(ask.filter).map(([k, v]) => (v ? <input type="hidden" name={k} value={v} /> : null))}
+      <Select name="range" aria-label="Period" class="w-44"
+        onchange="const f = this.form, d = f.querySelector('[data-dates]'); if (this.value === 'custom') { d.hidden = f.elements.from.disabled = f.elements.to.disabled = false; f.elements.from.focus(); } else { f.elements.from.disabled = f.elements.to.disabled = true; f.submit(); }">
+        {RANGES.map(([k, label]) => <option value={k} selected={k === ask.range}>{label}</option>)}
+      </Select>
+      <span data-dates hidden={!custom} class="flex flex-wrap items-end gap-2">
+        <input type="date" name="from" aria-label="Start date" value={custom ? ask.period.from : ""} max={today} class={controlClass + " w-40"} />
+        <input type="date" name="to" aria-label="End date" value={custom ? ask.period.to : ""} max={today} class={controlClass + " w-40"} />
+        <button class={buttonClass}>Apply</button>
+      </span>
+      {custom ? null : <noscript><button class={buttonClass}>Apply</button></noscript>}
+    </form>
   );
 }
 
@@ -286,9 +324,9 @@ export function ReportPeriods({ base, days, by, filter }: { base: string; days: 
  * page and shows what is inside it: a source's campaigns, a campaign's ads. `scripts` is where
  * client.js is served. To change a business's report, lay the components out in its own page instead.
  */
-export function LeadReportBody({ report: r, base, scripts, days, by, locale = "en-US", termLabel, setupNotes = true }: { report: LeadReport; base: string; scripts: string; days: number; by: BreakdownBy; locale?: string; termLabel?: string; setupNotes?: boolean }) {
+export function LeadReportBody({ report: r, base, scripts, when = {}, by, locale = "en-US", termLabel, setupNotes = true }: { report: LeadReport; base: string; scripts: string; /** The period, as reportQuery gives it, kept on every link. */ when?: Record<string, string>; by: BreakdownBy; locale?: string; termLabel?: string; setupNotes?: boolean }) {
   const labels = { ...BREAKDOWNS, term: termLabel ?? BREAKDOWNS.term };
-  const here = (o: { by?: BreakdownBy; filter?: ReportFilter }) => `${base}?${new URLSearchParams({ days: String(days), by: o.by ?? by, ...(o.filter ?? r.filter) })}`;
+  const here = (o: { by?: BreakdownBy; filter?: ReportFilter }) => `${base}?${new URLSearchParams({ ...when, by: o.by ?? by, ...(o.filter ?? r.filter) })}`;
   const inside: Partial<Record<BreakdownBy, BreakdownBy>> = { source: "campaign", campaign: "content" };
   const narrowed = (Object.keys(r.filter) as BreakdownBy[]).filter((k) => r.filter[k] !== undefined);
   return (

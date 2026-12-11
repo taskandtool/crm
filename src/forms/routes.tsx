@@ -48,6 +48,8 @@ export type FormRoutesOptions = {
   minFillMs?: number;
   /** How long a failed save waits before its second try. */
   retryMs?: number;
+  /** The business's service area, five-digit ZIPs: with any in it, a question named `zip` takes only those. Empty, every ZIP is taken. */
+  serviceZips?: readonly (string | number)[];
   /** What runs a form's `booking` and `payment` steps (steps.ts); a form that has one needs it here. */
   steps?: FormSteps;
   /**
@@ -81,6 +83,8 @@ const RETRY_MS = 400;
 export function formRoutes(getDb: GetDb, opts: FormRoutesOptions) {
   const app = new Hono();
   const P = (opts.prefix ?? "").replace(/\/+$/, "");
+  // However the list was written (a number that lost its leading zero, a space, a nine-digit ZIP), it is matched on five digits.
+  const zips = new Set((opts.serviceZips ?? []).map((z) => (typeof z === "number" ? String(z).padStart(5, "0") : z.trim()).slice(0, 5)).filter(Boolean));
   /** The texting box's words for this form here, or null when it has none. */
   const consentOf = async (c: Context, form: Form) => (form.follow_up && opts.textConsent ? await opts.textConsent(c) : null);
   /** They ticked it: keep the words they agreed to. */
@@ -135,7 +139,7 @@ export function formRoutes(getDb: GetDb, opts: FormRoutesOptions) {
 
     const page = sitePath(one(input._page));
     const origin = readOrigin(one(input[UTM_FIELD]), one(input[REFERRER_FIELD]), c.req.header("cookie"), page);
-    const r = validate(form.fields, input);
+    const r = validate(form.fields, input, zips);
     if (!r.ok) {
       // The stamp they were served goes back unchanged, so fixing one answer
       // quickly is not mistaken for a bot; where they came from goes back too.
@@ -360,7 +364,7 @@ export function formRoutes(getDb: GetDb, opts: FormRoutesOptions) {
       if (st.kind !== "fields") return notWired(c, form, st.kind);
       const page = sitePath(one(input._page));
       const origin = readOrigin(one(input[UTM_FIELD]), one(input[REFERRER_FIELD]), c.req.header("cookie"), page);
-      const r = validate(st.fields, input);
+      const r = validate(st.fields, input, zips);
       if (!r.ok) {
         const carried = { utm: one(input[UTM_FIELD]), ref: one(input[REFERRER_FIELD]) };
         const where = { index: 0, count: steps.length, label: st.label };
@@ -391,7 +395,7 @@ export function formRoutes(getDb: GetDb, opts: FormRoutesOptions) {
         return c.redirect(nextPath(form, key), 303);
       }
       if (st.kind === "fields") {
-        const r = validate(st.fields, input);
+        const r = validate(st.fields, input, zips);
         if (!r.ok) return showStep(c, db, form, steps, draft, key, { errors: r.errors, values: r.values }, 422);
         const data = withLines(st.fields, r.submission.data);
         if (!(await saveStep(db, draft.id, draft.step, { ...r.submission, data }))) return c.redirect(nextPath(form, key), 303);

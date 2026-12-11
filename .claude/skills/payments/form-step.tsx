@@ -53,7 +53,7 @@ export function paymentStep(getDb: GetDb, stripeOf: (c: Context) => Stripe, opts
       return (
         <form method="post" action={ctx.action} class="grid gap-4">
           {ctx.hidden}
-          {shown.errors?.payment ? <p role="alert" class="rounded-card border border-line-strong bg-panel p-4 font-semibold">{shown.errors.payment}</p> : null}
+          {shown.errors?.payment ? <p role="alert" class="rounded-card border border-error bg-error/5 p-4 font-semibold text-error">{shown.errors.payment}</p> : null}
           {price ? (
             <table class="w-full border-collapse">
               <tbody>

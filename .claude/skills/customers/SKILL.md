@@ -43,12 +43,22 @@ id and status in another CRM. The CRM's own bookings and won deals count
 without it. For a job that reads another CRM, see the reports skill's
 `references/daily-numbers.md` (for an app with `scripts/reports.mjs`).
 
+## A lead's timeline
+
+`lead_activities` is what happened to a lead, in order. `setLeadOutcome`
+writes a status or a sale there when it changes. A job that reads calls,
+appointments or sales from another system writes each with
+`saveLeadActivity`: the same `source` and `key` again updates the row, so
+re-reading recent days is safe. The team's own words stay notes. A note
+with a `leadId` is about that enquiry; without one it is about the person.
+
 ## Files
 
 | File | What |
 |---|---|
-| `schema.sql` | `customers`, `customer_notes`, `customer_fields`, `leads`; the CRM adds its own tables beside them |
+| `schema.sql` | `customers`, `customer_notes`, `customer_fields`, `leads`, `lead_activities`; the CRM adds its own tables beside them |
 | `customer.ts` | `savePerson`, `saveLead`, `customerByEmail`, `phoneKey`, `answerFields` |
 | `notes.ts` | `addNote`, `listNotes`, `NOTE_KINDS`, `NOTE_LABELS`, `pickNoteKind`, `wallTime` |
+| `activities.ts` | `saveLeadActivity`, `listLeadActivities`, `ACTIVITY_KINDS`, `ACTIVITY_LABELS`, `pickActivityKind` |
 | `note-form.tsx` | `NoteForm`: the box a note is written in, posting `body`, `kind`, `at` (the `admin` skill's controls) |
-| `test/` | phone keys, custom fields, `savePerson` and `saveLead` on a scratch database |
+| `test/` | phone keys, custom fields, `savePerson`, `saveLead` and a lead's timeline on a scratch database |

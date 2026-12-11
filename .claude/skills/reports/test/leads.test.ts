@@ -5,7 +5,7 @@ import { applySchema } from "../../data/migrate";
 import { LEAD_OUTCOMES, setLeadOutcome } from "../../customers/customer";
 import { token } from "../../forms/origin";
 import { adSpendProblem, saveAdSpend } from "../ad-spend";
-import { breakdown, bucketsOf, costPerLead, LeadBreakdown, LeadKpis, loadLeadReport, UNTAGGED, type ReportFilter, type LeadReport } from "../leads";
+import { breakdown, bucketsOf, costPerLead, LeadBreakdown, LeadKpis, loadLeadReport, reportQuery, ReportPeriods, UNTAGGED, type ReportFilter, type LeadReport } from "../leads";
 import { scratch, why, type Scratch } from "../../data/test/scratch";
 
 const read = (f: string) => readFileSync(new URL(`../../${f}`, import.meta.url), "utf8");
@@ -198,3 +198,41 @@ test("how far a lead got counts from its outcome or its booking; spam and other 
     const [row] = await s.db.sql<{ outcome: string; sold_cents: string; external_id: string; external_status: string; synced: boolean }>`select outcome, sold_cents::text, external_id, external_status, external_synced_at is not null as synced from leads where id = ${sold.id}::bigint`;
     assert.deepEqual(row, { outcome: "sold", sold_cents: "120000", external_id: "i360-9", external_status: "Installed", synced: true });
   }));
+
+test("a report's period is a range ending today, last month, or the team's own dates; anything else is the default", () => {
+  const now = new Date("2026-03-10T18:00:00Z");
+  const ask = (q: Record<string, string>) => reportQuery((k) => q[k], "America/Chicago", now);
+  assert.deepEqual(ask({}).period, { from: "2026-02-09", to: "2026-03-10" });
+  assert.deepEqual(ask({}).when, {}, "the default is not carried on links");
+  assert.deepEqual(ask({ range: "7" }).period, { from: "2026-03-04", to: "2026-03-10" });
+  assert.deepEqual(ask({ range: "month" }).period, { from: "2026-03-01", to: "2026-03-10" });
+  assert.deepEqual(ask({ range: "last_month" }).period, { from: "2026-02-01", to: "2026-02-28" });
+  assert.deepEqual(ask({ range: "last_month" }).when, { range: "last_month" });
+  // the zone's today, not UTC's: 03:00 UTC on the 1st is still February in Chicago
+  assert.deepEqual(reportQuery((k) => ({ range: "month" })[k], "America/Chicago", new Date("2026-03-01T03:00:00Z")).period, { from: "2026-02-01", to: "2026-02-28" });
+  const own = ask({ from: "2026-01-05", to: "2026-01-20", range: "custom", by: "campaign", source: "facebook" });
+  assert.deepEqual([own.range, own.period, own.when, own.by, own.filter], ["custom", { from: "2026-01-05", to: "2026-01-20" }, { from: "2026-01-05", to: "2026-01-20" }, "campaign", { source: "facebook" }]);
+  // not real, backwards, in the future, or absurdly long ago: the default, and Custom dates keeps its boxes open on it
+  for (const bad of [{ from: "2026-02-30", to: "2026-03-01" }, { from: "2026-03-05", to: "2026-03-01" }, { from: "2026-03-01", to: "2026-03-11" }, { from: "1990-01-01", to: "2026-03-01" }]) {
+    assert.deepEqual(ask(bad).period, { from: "2026-02-09", to: "2026-03-10" }, JSON.stringify(bad));
+    assert.equal(ask(bad).range, "30");
+  }
+  // Custom dates chosen with none given: the boxes open on the default, and no link is pinned to today's dates
+  assert.deepEqual([ask({ range: "custom" }).range, ask({ range: "custom" }).period, ask({ range: "custom" }).when], ["custom", { from: "2026-02-09", to: "2026-03-10" }, { range: "custom" }]);
+  // without JavaScript the picker sends its old dates with the range just chosen: the range wins
+  assert.deepEqual(ask({ range: "7", from: "2026-01-05", to: "2026-01-20" }).period, { from: "2026-03-04", to: "2026-03-10" });
+  assert.equal(ask({ range: "nonsense" }).range, "30");
+});
+
+test("the period picker is a plain GET form that keeps what the report is narrowed to", async () => {
+  const ask = reportQuery((k) => ({ from: "2026-01-05", to: "2026-01-20", by: "campaign", source: "facebook" })[k], "America/Chicago", new Date("2026-03-10T18:00:00Z"));
+  const page = await html(ReportPeriods({ base: "/admin/reports", ask, zone: "America/Chicago" }));
+  assert.match(page, /<form method="get" action="\/admin\/reports"/);
+  assert.ok(page.includes('<input type="hidden" name="by" value="campaign"/>') && page.includes('<input type="hidden" name="source" value="facebook"/>'), page);
+  assert.match(page, /<option value="custom" selected="">Custom dates<\/option>/);
+  assert.deepEqual([...page.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]), ["7", "30", "90", "month", "last_month", "365", "custom"], "shortest first, then the calendar ones");
+  assert.doesNotMatch(page, /<noscript>/, "the date boxes already have Apply");
+  assert.match(page, /name="from"[^>]*value="2026-01-05"/);
+  const preset = await html(ReportPeriods({ base: "/admin/reports", ask: reportQuery(() => undefined, "America/Chicago"), zone: "America/Chicago" }));
+  assert.match(preset, /<span data-dates[^>]* hidden=""/, "the date boxes wait for Custom dates");
+});

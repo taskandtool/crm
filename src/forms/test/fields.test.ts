@@ -163,3 +163,42 @@ test("a photo's answer is only a path to an upload", () => {
   }
   assert.ok(validate(photo, {}).ok);
 });
+
+test("a phone needs its area code; another country's number needs its code", () => {
+  const f: Field[] = [{ name: "phone", label: "Phone", type: "tel" }];
+  const ok = (phone: string) => validate(f, { phone }).ok;
+  const good = [
+    // however a US or Canadian number is written
+    "5125550100", "512 555 0100", "512-555-0100", "512.555.0100", "(512) 555-0100", "(512)555-0100", "(512) 555 0100", "512 5550100", " 512-555-0100 ",
+    "15125550100", "1 512 555 0100", "1-512-555-0100", "1 (512) 555-0100", "+15125550100", "+1 512 555 0100", "+1 (512) 555-0100", "+1-512-555-0100", "tel:+15125550100",
+    "5125550100 x12", "512 555 0100 ext. 4", "(512) 555-0100, ext 22",
+    // another country's, with its code
+    "+44 20 7946 0958", "+442079460958", "+44 (0)20 7946 0958", "(+44) 20 7946 0958", "0044 20 7946 0958", "011 44 20 7946 0958", "001 512 555 0100", "+61 2 9374 4000", "+49 30 901820", "+353-1-679-1701",
+    // a slip of the finger around a real number
+    "++15125550100", "512--555-0100", "(512 555-0100", "512/555/0100", "512 .555. 0100", "+ 1 512 555 0100",
+  ];
+  for (const g of good) assert.equal(ok(g), true, g);
+  // nothing that could not be a number: too short, too long, no area code, an area code no place has, letters
+  for (const bad of ["555010", "555-0100", "512 555 010", "512 555 01000", "123-456-7890", "012-555-0100", "call me", "512-555-O100", "+44 20", "+44 20 7946 0958 0000 0000", "call me on 512 555 0100", "00 1 23", "011"]) assert.equal(ok(bad), false, bad);
+});
+
+test("a question named zip takes five or nine digits, and only the service area when there is one", () => {
+  const f: Field[] = [{ name: "zip", label: "ZIP code", type: "text" }];
+  const check = (zip: string, zips?: Set<string>) => validate(f, { zip }, zips);
+  for (const good of ["01002", "78703", "78703-1234", "787031234", "78703 1234"]) assert.equal(check(good).ok, true, good);
+  for (const bad of ["7870", "787033", "78703-12", "abcde", "78703-12345"]) assert.equal(check(bad).ok, false, bad);
+  // the answer is kept as typed, leading zero and all
+  const kept = check("01002");
+  assert.equal(kept.ok && kept.submission.data.zip, "01002");
+  // a list with any ZIP in it is the service area, matched on the first five; an empty one takes every ZIP
+  const area = new Set(["78703"]);
+  assert.equal(check("78703", area).ok, true);
+  assert.equal(check("78703-1234", area).ok, true);
+  assert.equal(check("787031234", area).ok, true);
+  const out = check("90210", area);
+  assert.equal(out.ok, false);
+  assert.match(out.ok ? "" : out.errors.zip, /don't serve that ZIP/);
+  assert.equal(check("90210", new Set()).ok, true);
+  // another field holding a ZIP-shaped answer is left alone
+  assert.equal(validate([{ name: "postcode", label: "Postcode", type: "text" }], { postcode: "SW1A 1AA" }).ok, true);
+});

@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { applySchema } from "../../data/migrate";
 import { scratch, why } from "../../data/test/scratch";
-import { answerFields, phoneKey, saveLead, savePerson } from "../customer";
+import { listLeadActivities, saveLeadActivity } from "../activities";
+import { answerFields, phoneKey, saveLead, savePerson, setLeadOutcome } from "../customer";
+import { addNote } from "../notes";
 
 const schema = readFileSync(fileURLToPath(new URL("../schema.sql", import.meta.url)), "utf8");
 const at = new Date("2026-10-14T15:00:00Z");
@@ -88,6 +90,44 @@ test("saveLead: one enquiry per submission or booking, however often it is calle
       { source: "form", title: "Get a quote", notes: null, status: "open", by: null },
       { source: "phone", title: "New boiler", notes: "Rang about a new boiler", status: "open", by: "dana@team.example" },
     ]);
+  } finally {
+    await s.drop();
+  }
+});
+
+test("a lead's timeline: what a job reads is written once by its source and key; a status goes on it only when it changes", async (t) => {
+  const s = await scratch();
+  if (!s) return t.skip(why);
+  try {
+    await applySchema(s.db, schema);
+    const person = await savePerson(s.db, { email: "ann@example.com", name: "Ann", phone: null, source: "Estimate form", at }, null);
+    const leadId = (await saveLead(s.db, { customerId: person!.id, source: "form", title: "Estimate" }, null))!;
+    const call = { kind: "call" as const, title: "Left a voicemail", source: "their-crm", key: "c-1", at: "2026-10-15T14:00:00Z" };
+    const one = await saveLeadActivity(s.db, leadId, call, "job");
+    const again = await saveLeadActivity(s.db, leadId, { ...call, title: "Spoke for 4 minutes" }, "job");
+    assert.equal(again!.id, one!.id, "the same call, read again");
+    await saveLeadActivity(s.db, leadId, { kind: "note", title: "No key: a new row each time" }, "pat@example.com");
+    await saveLeadActivity(s.db, leadId, { kind: "note", title: "No key: a new row each time" }, "pat@example.com");
+    assert.equal(await saveLeadActivity(s.db, "999999", call, "job"), null, "no such lead");
+    assert.equal(await saveLeadActivity(s.db, leadId, { kind: "call", title: "  " }, "job"), null);
+
+    await setLeadOutcome(s.db, leadId, { outcome: "appointment_set" }, "job");
+    await setLeadOutcome(s.db, leadId, { outcome: "appointment_set", externalStatus: "Set" }, "job");
+    await setLeadOutcome(s.db, leadId, { soldCents: 50000 }, "job");
+    await setLeadOutcome(s.db, leadId, { outcome: null }, "job");
+    await setLeadOutcome(s.db, leadId, { soldCents: null }, "job");
+    await setLeadOutcome(s.db, leadId, { soldCents: null }, "job");
+    const rows = await listLeadActivities(s.db, leadId);
+    assert.deepEqual(rows.map((r) => [r.kind, r.title]).sort(), [
+      ["call", "Spoke for 4 minutes"], ["note", "No key: a new row each time"], ["note", "No key: a new row each time"],
+      ["sale", "Sale amount cleared"], ["sale", "Sold for 500.00"], ["status_change", "Appointment set"], ["status_change", "Status cleared"],
+    ]);
+    assert.equal(rows.at(-1)!.title, "Spoke for 4 minutes", "newest first: the call was days ago");
+
+    // a note about one enquiry is refused for a lead that is not this customer's
+    const bo = await savePerson(s.db, { email: "bo@example.com", name: "Bo", phone: null, source: "Estimate form", at }, null);
+    assert.equal(await addNote(s.db, bo!.id, { kind: "note", body: "x", timeZone: "UTC", leadId }, "pat@example.com"), null);
+    assert.equal((await addNote(s.db, person!.id, { kind: "note", body: "x", timeZone: "UTC", leadId }, "pat@example.com"))!.lead_id, leadId);
   } finally {
     await s.drop();
   }

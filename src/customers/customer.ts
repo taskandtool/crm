@@ -7,6 +7,7 @@
 //   const saved = await savePerson(db, { name, email, phone, source: "Get a quote", at, answers }, null);
 import { q, type Db, type Query } from "../data/db";
 import { normalizeEmail } from "../data/email";
+import { saveLeadActivity } from "./activities";
 
 export type CustomerRef = { id: string; name: string; stage: string };
 
@@ -166,6 +167,7 @@ export const OUTCOME_LABELS: Record<LeadOutcome, string> = { appointment_set: "A
 /**
  * Where a lead got to. Only what is given changes, so a daily job can say just the status; null
  * clears. `external_*` is the same lead in another CRM, and saving any of it stamps the sync time.
+ * A status or a sale amount that really changed goes on the lead's timeline (activities.ts).
  * False when no lead has that id.
  */
 export async function setLeadOutcome(
@@ -176,17 +178,27 @@ export async function setLeadOutcome(
 ): Promise<boolean> {
   const keep = (k: keyof typeof o) => o[k] === undefined;
   const external = !keep("externalId") || !keep("externalStatus") || !keep("externalUrl");
-  const rows = await db.sql`
-    update leads set
-      outcome = case when ${keep("outcome")}::boolean then outcome else ${o.outcome ?? null}::text end,
-      sold_cents = case when ${keep("soldCents")}::boolean then sold_cents else ${o.soldCents ?? null}::bigint end,
-      external_id = case when ${keep("externalId")}::boolean then external_id else ${o.externalId ?? null}::text end,
-      external_status = case when ${keep("externalStatus")}::boolean then external_status else ${o.externalStatus ?? null}::text end,
-      external_url = case when ${keep("externalUrl")}::boolean then external_url else ${o.externalUrl ?? null}::text end,
-      external_synced_at = case when ${external}::boolean then now() else external_synced_at end,
+  const rows = await db.sql<{ id: string; outcome: LeadOutcome | null; sold_cents: string | null; was_outcome: LeadOutcome | null; was_sold: string | null }>`
+    with was as (select id, outcome, sold_cents from leads where id = ${id}::bigint for update)
+    update leads l set
+      outcome = case when ${keep("outcome")}::boolean then l.outcome else ${o.outcome ?? null}::text end,
+      sold_cents = case when ${keep("soldCents")}::boolean then l.sold_cents else ${o.soldCents ?? null}::bigint end,
+      external_id = case when ${keep("externalId")}::boolean then l.external_id else ${o.externalId ?? null}::text end,
+      external_status = case when ${keep("externalStatus")}::boolean then l.external_status else ${o.externalStatus ?? null}::text end,
+      external_url = case when ${keep("externalUrl")}::boolean then l.external_url else ${o.externalUrl ?? null}::text end,
+      external_synced_at = case when ${external}::boolean then now() else l.external_synced_at end,
       updated_at = now(), updated_by = ${user}
-    where id = ${id}::bigint returning id`;
-  return rows.length > 0;
+    from was where l.id = was.id
+    returning l.id::text as id, l.outcome, l.sold_cents::text as sold_cents, was.outcome as was_outcome, was.sold_cents::text as was_sold`;
+  const [now] = rows;
+  if (!now) return false;
+  if (now.outcome !== now.was_outcome) {
+    await saveLeadActivity(db, id, { kind: "status_change", title: now.outcome ? OUTCOME_LABELS[now.outcome] : "Status cleared" }, user);
+  }
+  if (now.sold_cents !== now.was_sold) {
+    await saveLeadActivity(db, id, { kind: "sale", title: now.sold_cents === null ? "Sale amount cleared" : `Sold for ${(Number(now.sold_cents) / 100).toFixed(2)}` }, user);
+  }
+  return true;
 }
 
 /**

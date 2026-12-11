@@ -71,7 +71,7 @@ export type PublicOptions = {
 };
 
 const control =
-  "w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-copy text-ink aria-[invalid=true]:border-2 aria-[invalid=true]:border-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+  "w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-copy text-ink aria-[invalid=true]:border-2 aria-[invalid=true]:border-error focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 const button =
   "rounded-control bg-accent px-4 py-2 font-semibold text-accent-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 const chipBase =
@@ -206,7 +206,7 @@ const Field = (p: { label: string; name: string; type?: string; value?: string; 
         class={control}
       />
     )}
-    {p.error ? <span id={`${p.name}-error`} class="text-label font-semibold text-ink">{p.error}</span> : null}
+    {p.error ? <span id={`${p.name}-error`} class="text-label font-semibold text-error">{p.error}</span> : null}
   </label>
 );
 

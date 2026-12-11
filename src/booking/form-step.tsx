@@ -60,7 +60,7 @@ export function bookingStep(getDb: GetDb, opts: BookingStepOptions): FormStep {
       const data = ctx.submission.data;
       const needAddress = t.location_kind === "their_place" && !(typeof data.address === "string" && data.address.trim());
       const needPhone = t.location_kind === "phone" && !ctx.submission.phone;
-      const err = (k: string) => (shown.errors?.[k] ? <p class="text-label font-semibold text-ink">{shown.errors[k]}</p> : null);
+      const err = (k: string) => (shown.errors?.[k] ? <p class="text-label font-semibold text-error">{shown.errors[k]}</p> : null);
       if (!keys.length) return <p>There are no open times right now. Please check back soon, or get in touch.</p>;
       return (
         <form method="post" action={ctx.action} class="grid gap-4">

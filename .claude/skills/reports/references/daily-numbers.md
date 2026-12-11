@@ -9,6 +9,7 @@ those systems from a page.
 |---|---|---|
 | Ad cost, clicks, impressions per day and ad | `node scripts/reports.mjs spend --file rows.json` | Ad cost, Cost per lead |
 | A lead's status in their CRM, its sale | `node scripts/reports.mjs outcome <id> --status sold --sold 1200` | Appointments set, No-shows, Sold, Revenue |
+| A call, appointment or sale logged there | `node scripts/reports.mjs activity <id> --kind call --title "Left a voicemail" --source their-crm --key <their id for it>` | The lead's page and its row in the list |
 
 Set a job up like this:
 

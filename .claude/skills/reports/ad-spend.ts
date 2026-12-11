@@ -7,16 +7,15 @@
 // added together (two ad sets running one ad name). Saving a day and ad again replaces it.
 import type { Db } from "../data/db";
 import { token } from "../forms/origin";
+import { validDay } from "./sql";
 
 export type AdSpend = { day: string; source: string; campaign?: string | null; content?: string | null; spend_cents: number; currency: string; clicks?: number | null; impressions?: number | null };
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** What is wrong with a row, in a sentence, or null. */
 export function adSpendProblem(r: AdSpend): string | null {
   if (!r || typeof r !== "object") return "should be an object";
-  const at = DAY.test(r.day ?? "") ? new Date(`${r.day}T00:00:00Z`) : null;
-  if (!at || Number.isNaN(at.getTime()) || at.toISOString().slice(0, 10) !== r.day) return `day ${JSON.stringify(r.day)} should be a date, YYYY-MM-DD`;
+  if (!validDay(r.day ?? "")) return `day ${JSON.stringify(r.day)} should be a date, YYYY-MM-DD`;
   if (!token(r.source)) return `source ${JSON.stringify(r.source)} is not a tag: facebook, google`;
   for (const k of ["campaign", "content"] as const) {
     if (r[k] && !token(r[k])) return `${k} ${JSON.stringify(r[k])} can't be a tag: no @, < or > in it`;

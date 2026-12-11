@@ -239,10 +239,27 @@ export function SearchBar(props: {
   keep?: Record<string, string | null | undefined>;
   /** The list below already offers Clear filters (NoMatches). */
   hideClear?: boolean;
+  /** A long row of filters: the first stays beside the search, the rest fold behind More filters, as HubSpot's lists do. */
+  compact?: boolean;
 }) {
   const { action, target, q, label = "Search", placeholder, filters = [], keep = {}, hideClear = false } = props;
   const active = !hideClear && (!!q || filters.some((f) => f.value));
   // Each select's first option ("Any status") says what it filters, so its label is for screen readers.
+  const select = (f: Filter) => (
+    <label class="min-w-32 flex-1 sm:w-40 sm:flex-none">
+      <span class="sr-only">{f.label}</span>
+      <Select name={f.name} hx-get={action} hx-trigger="change" hx-include="closest form" class="w-full">
+        <option value="">{f.any ?? "All"}</option>
+        {f.options.map((o) => (
+          <option value={o.value} selected={o.value === f.value}>
+            {o.label}
+          </option>
+        ))}
+      </Select>
+    </label>
+  );
+  const [first, ...rest] = props.compact ? filters : [];
+  const chosen = rest.filter((f) => f.value).length;
   return (
     <form
       method="get"
@@ -273,28 +290,26 @@ export function SearchBar(props: {
           class={inputClass + " pl-9"}
         />
       </label>
-      {/* On a phone the filters fold behind one Filters button, as Pipedrive's and HubSpot's
-          lists do; from sm up they sit inline (the disclosure's content always shows, where the
-          browser can style ::details-content; where it cannot, the Filters button stays). */}
-      {filters.length ? (
+      {props.compact ? (
+        <>
+          {first ? select(first) : null}
+          {rest.length ? (
+            <details class="open:w-full" open={chosen > 0}>
+              <summary class={buttonClass + " cursor-pointer list-none"}>More filters{chosen ? ` (${chosen})` : ""}</summary>
+              <div class="mt-2 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">{rest.map(select)}</div>
+            </details>
+          ) : null}
+        </>
+      ) : filters.length ? (
+        // On a phone the filters fold behind one Filters button, as Pipedrive's and HubSpot's
+        // lists do; from sm up they sit inline (the disclosure's content always shows, where the
+        // browser can style ::details-content; where it cannot, the Filters button stays).
         <details class="w-full sm:contents sm:[&::details-content]:contents sm:[&::details-content]:[content-visibility:visible]">
           <summary class={buttonClass + " w-full cursor-pointer list-none sm:w-auto supports-[selector(::details-content)]:sm:hidden"}>
             Filters{filters.some((f) => f.value) ? ` (${filters.filter((f) => f.value).length})` : ""}
           </summary>
           <div class="mt-2 grid grid-cols-2 gap-2 sm:contents">
-            {filters.map((f) => (
-              <label class="min-w-32 flex-1 sm:w-40 sm:flex-none">
-                <span class="sr-only">{f.label}</span>
-                <Select name={f.name} hx-get={action} hx-trigger="change" hx-include="closest form" class="w-full">
-                  <option value="">{f.any ?? "All"}</option>
-                  {f.options.map((o) => (
-                    <option value={o.value} selected={o.value === f.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-            ))}
+            {filters.map(select)}
           </div>
         </details>
       ) : null}

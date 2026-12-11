@@ -9,7 +9,7 @@ import { applySchema } from "../../data/migrate";
 import { makeStamp } from "../../data/spam";
 import { scratch, why, type Scratch } from "../../data/test/scratch";
 import { formsAdmin } from "../admin";
-import { checkDestination, deliveriesOf, destinationsOf, fillTemplate, leadMoment, resendDelivery } from "../destinations";
+import { checkDestination, deliveriesOf, destinationsOf, fillTemplate, leadMoment, resendDelivery, returnedId } from "../destinations";
 import { formRoutes } from "../routes";
 import { CONTACT_FORM, insertOnce, seedForm } from "../store";
 
@@ -348,6 +348,34 @@ test("a form with leads off shows only the destinations that name it", async (t)
     assert.deepEqual((await destinationsOf(s.db, "news")).map((d) => d.key), ["named"]);
     assert.deepEqual((await destinationsOf(s.db, "contact")).map((d) => d.key), ["all"]);
     assert.equal((await destinationsOf(s.db)).length, 2);
+  } finally {
+    await s.drop();
+  }
+});
+
+test("the id a destination's answer gives the lead is read from the usual places, and nothing else is", () => {
+  assert.equal(returnedId('{"id":"a1"}'), "a1");
+  assert.equal(returnedId('{"lead_id":881}'), "881");
+  assert.equal(returnedId('{"data":{"leadId":" x9 "}}'), "x9");
+  assert.equal(returnedId('{"lead":{"id":7}}'), "7");
+  assert.equal(returnedId('{"id":"req_1","lead":{"id":"L1"}}'), "L1", "the lead's, not the request's");
+  assert.equal(returnedId('{"id":12345678901234567890}'), null, "a number read inexactly is no id");
+  for (const none of ["ok", "", '{"ok":true}', '{"id":""}', '{"id":{"x":1}}', "[1]", "null"]) assert.equal(returnedId(none), null, none);
+});
+
+test("a sent lead keeps the id it was given, and a resend with no id in its answer keeps it", async (t) => {
+  const s = await setUp(t);
+  if (!s) return;
+  try {
+    await destination(s);
+    const id = await lead(s);
+    await leadMoment(s.db, ENV, id, "complete", { doFetch: world(new Response('{"id":"crm-42"}', { status: 200 })).doFetch });
+    let [d] = await deliveriesOf(s.db, id);
+    assert.equal(d.external_id, "crm-42");
+    assert.equal(await resendDelivery(s.db, ENV, id, d.id, { doFetch: world(new Response("ok", { status: 200 })).doFetch }), true);
+    [d] = await deliveriesOf(s.db, id);
+    assert.equal(d.status, "sent");
+    assert.equal(d.external_id, "crm-42");
   } finally {
     await s.drop();
   }
